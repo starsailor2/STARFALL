@@ -1,0 +1,7 @@
+# Starfall's own Python environment (.venv, Python 3.12): the app window and the local hearing worker.
+# The Freefall engine brings its own Python in runtime/ (setup.ps1 downloads it).
+sherpa-onnx>=1.12        # Parakeet speech recognition, Silero VAD, CAM++ voiceprints (ONNX Runtime, CPU)
+sounddevice>=0.5         # microphone capture (WASAPI)
+soundfile>=0.12          # WAV files for the recorder and benches
+numpy>=1.26
+pillow>=10.0             # smooth on-screen artwork (star, notes)

@@ -1,0 +1,32 @@
+# Personal data: never published (voice recordings, voiceprints, session logs, settings, caches)
+state/
+
+# Downloaded or built by setup.ps1
+.venv/
+runtime/
+hearing/models/
+hearing/impostors/
+desktop/codex/
+desktop/Starfall.BrowserControls.exe
+*.exe
+*.dll
+*.msi
+*.tar.bz2
+*.part
+
+# Secrets, should any ever appear (Starfall keeps API keys in Windows Credential Manager, not in files)
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+
+# Python and editors
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vscode/
+.idea/
+*.log
+Thumbs.db
+desktop.ini

@@ -1,0 +1,43 @@
+# kind | what you say. Kinds: command (short, must be exact), open (apps and sites), name (names that are easy
+# to mishear), request (longer tasks), question, wake (starts with "Starfall"), chatter (not for Starfall).
+command | stop
+command | scroll down
+command | go back
+command | new tab
+command | close this tab
+command | zoom in
+command | refresh the page
+command | copy that
+open | open YouTube
+open | open Notepad
+open | open File Explorer
+open | open my Gmail
+open | open VS Code
+open | open my downloads
+name | close the LinkedIn tab
+name | switch to the WhatsApp tab
+name | open MrBeast's channel on YouTube
+name | search for Claude on Google
+name | open ChatGPT
+name | open Notion
+request | search for flights from Hyderabad to Delhi next Friday
+request | check my unread emails and tell me who wrote to me
+request | play the latest MrBeast video
+request | open Notepad and type hello world
+request | find the file called project report in my downloads
+request | research the best laptops under eighty thousand and compare them
+request | write an email to my professor asking for an extension on the assignment
+request | turn on Bluetooth
+question | what's on my screen
+question | what time is it
+question | how do I change the text size in Chrome
+question | where is the search box
+wake | Starfall, open YouTube
+wake | Starfall, what's the weather like today
+wake | hey Starfall, close this window
+wake | Starfall, yes
+wake | Starfall, no
+chatter | I'm going to make some tea
+chatter | can you pass me the charger
+chatter | yeah I'll call you back in five minutes
+chatter | that movie was really good
