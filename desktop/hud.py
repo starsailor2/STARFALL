@@ -239,7 +239,7 @@ class Hud:
         left = self.chip('Allow', self.CARD_W - 20, y, lambda: self.answer_approval(True), accent=True)
         self.chip('Cancel', left - 8, y, lambda: self.answer_approval(False))
         if self.approval.get('voice', True):
-            self.cc.create_text(20, y, text='or say “Starfall, yes / no”', anchor='w', fill=DIM, font=('Segoe UI', 9))
+            self.cc.create_text(20, y, text='or say “yes” or “no”', anchor='w', fill=DIM, font=('Segoe UI', 9))
         height = y + 26
         self.cc.configure(height=height)
         rounded_corners(self.card, ACCENT)

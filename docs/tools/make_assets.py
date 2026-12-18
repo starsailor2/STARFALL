@@ -100,7 +100,7 @@ def card_image(title, summary, reason, voice=True):
     allow, cancel = chip_image('Allow', accent=True), chip_image('Cancel')
     image.alpha_composite(allow.convert('RGBA'), (W - 20 - allow.width, y - allow.height // 2))
     image.alpha_composite(cancel.convert('RGBA'), (W - 20 - allow.width - 8 - cancel.width, y - cancel.height // 2))
-    if voice:draw.text((20, y), 'or say “Starfall, yes / no”', font=hf, fill=rgb(DIM), anchor='lm')
+    if voice:draw.text((20, y), 'or say “yes” or “no”', font=hf, fill=rgb(DIM), anchor='lm')
     return image
 
 
