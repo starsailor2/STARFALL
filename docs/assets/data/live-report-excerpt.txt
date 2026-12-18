@@ -1,0 +1,31 @@
+=== session at 09:24:33 (Microphone (GHW-123P), fast model openai:gpt-6-luna)
+   6.6s  you said “Open Chrome.”  ·  1.35 s after you stopped  ·  voice 0.48  ·  SNR 12.6 dB
+   6.6s     → understood by local
+   6.6s     → task “Open Chrome.” (drive, fast, openai:gpt-6-luna) 0.07 s after the words
+   7.1s     → done in 0.4 s: Command completed
+  12.5s  you said “Go to YouTube”  ·  0.95 s after you stopped  ·  voice 0.5  ·  SNR 7.7 dB
+  12.5s     → understood by instant
+  12.5s     → task “Go to YouTube” (drive, fast, openai:gpt-6-luna) 0.01 s after the words
+  12.9s     → done in 0.4 s: Command completed
+  23.8s  you said “Open Anthropic Channel.”  ·  1.28 s after you stopped  ·  voice 0.52  ·  SNR 10.1 dB
+  23.8s     → understood by model
+  28.8s  dropped 2.76 s of sound: not your voice (score 0.02)
+  28.8s     → task “Open Anthropic Channel.” (drive, fast, openai:gpt-6-luna) 5.01 s after the words
+  33.5s     → done in 4.7 s: Command completed
+  49.9s  you said “Can you see me?”  ·  1.17 s after you stopped  ·  voice 0.48  ·  SNR 12.5 dB
+  49.9s     → understood by model
+  54.9s     → task “Can you see me?” (chat, fast, openai:gpt-6-luna) 5.02 s after the words
+  56.6s     → done in 1.7 s: Yes—I can see the person in the camera screenshot you shared.
+  64.9s  you said “How much finger is this?”  ·  1.16 s after you stopped  ·  voice 0.72  ·  SNR 8.3 dB
+  64.9s     → understood by model
+  67.6s     → task “How much finger is this?” (chat, fast, openai:gpt-6-luna) 2.72 s after the words
+  69.4s     → done in 1.7 s: You’re holding up five fingers.
+  91.3s  you said “Can you close the camera please?”  ·  1.09 s after you stopped  ·  voice 0.61  ·  SNR 8.3 dB
+  91.3s     → understood by model
+  93.3s     → model decided: for you, act, fast (1978 ms)
+  93.3s     → task “Can you close the camera please?” (drive, fast, openai:gpt-6-luna) 2.04 s after the words
+ 103.4s     → done in 10.1 s: Closed the Camera app.
+
+--- summary
+sentences heard 18  ·  dropped as not your voice 1  ·  tasks 15
+words ready after you stop: median 1.17 s  ·  room SNR median 9.2 dB  ·  your voice score median 0.53

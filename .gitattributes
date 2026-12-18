@@ -5,3 +5,6 @@
 *.cs text eol=crlf
 *.ico binary
 *.png binary
+*.jpg binary
+*.gif binary
+*.mp4 binary

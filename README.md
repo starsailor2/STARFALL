@@ -1,60 +1,279 @@
-# ✦ Starfall
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Starfall: talk to your Windows PC and watch it do the work" width="100%">
+</p>
 
-**A voice assistant that works your Windows PC the way you would.** Click the star, say what you want ("search for
-MrBeast on YouTube and open his latest video", "close the LinkedIn tab", "open Gmail and check mail from Amazon")
-and watch it happen: your pointer glides to each button, clicks it, types, and checks the screen before the next step.
+<p align="center">
+  <a href="#-quick-start"><img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-17171b?style=flat-square&logo=windows&logoColor=f4b47e"></a>
+  <a href="#requirements"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-17171b?style=flat-square&logo=python&logoColor=f4b47e"></a>
+  <a href="#-how-well-it-hears"><img alt="Speech on device" src="https://img.shields.io/badge/speech-on%20device-17171b?style=flat-square&logo=audiomack&logoColor=f4b47e"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-17171b?style=flat-square"></a>
+  <img alt="Status: early" src="https://img.shields.io/badge/status-early%2C%20personal-e98d54?style=flat-square">
+</p>
 
-- **Hears you locally.** Speech recognition, the "you stopped talking" detection and a voiceprint that ignores other
-  people all run on your PC. No audio ever leaves it.
-- **Thinks in steps.** A request becomes a short plan ("1. open YouTube · 2. search MrBeast in YouTube's search box ·
-  3. click his channel"), done one step at a time and checked on screen.
-- **Acts like a person.** Keyboard for things that don't depend on where they are (shortcuts, typing), the visible
-  pointer for anything on screen (buttons, results, a particular tab, a window's close button).
-- **Stays out of the way.** One small floating star while it listens; a short note beside it; every click passes
-  through both. Anything risky (sending, deleting, buying, posting) asks first, by voice or a click.
-- **Keeps nothing.** No chat history. Model calls send your request and a screenshot to the model you chose; that's all.
+<p align="center">
+  <a href="#-quick-start"><b>Install</b></a> ·
+  <a href="#-see-it-work">See it work</a> ·
+  <a href="#-how-it-works">How it works</a> ·
+  <a href="STARFALL-GUIDE.md">Daily guide</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="TESTING.md">Testing</a> ·
+  <a href="#-troubleshooting">Troubleshooting</a>
+</p>
 
-> Status: personal project, early. Windows only, English speech, tested on a 2-core laptop with 8 GB RAM.
+**Starfall is a voice assistant that works your Windows PC the way you would.** Click the star and say what you want,
+for example *"search for MrBeast on YouTube, open his channel and play his latest video"*. Your pointer then glides to each
+button and clicks it. Starfall types, and checks the screen before the next step.
 
-## Requirements
+<p align="center">
+  <a href="docs/assets/live-run.mp4"><img src="docs/assets/live-run.gif" alt="Real screen recording: Starfall searches YouTube for MrBeast, opens his channel and plays his latest video, with its star and notes visible" width="100%"></a>
+  <br>
+  <sub><b>A real screen recording</b> at 4× speed: "search for MrBeast on YouTube, open his channel and play his latest video". The star and its notes are Starfall itself. <a href="docs/assets/live-run.mp4">Watch it in real time</a> (MP4, 2 min).</sub>
+</p>
+
+## ✦ What it does
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/assets/icons/hear.svg" width="40" align="left" alt="">&nbsp;<b>Hears you on your PC</b><br>&nbsp;Speech to text, end-of-sentence detection and a voiceprint that ignores other people all run locally. No audio leaves the PC.</td>
+<td width="50%" valign="top"><img src="docs/assets/icons/plan.svg" width="40" align="left" alt="">&nbsp;<b>Thinks in steps</b><br>&nbsp;A request becomes a short plan (1. open YouTube · 2. search in YouTube's own box · 3. click the channel). It does one step at a time and checks each on screen.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/pointer.svg" width="40" align="left" alt="">&nbsp;<b>Acts like a person</b><br>&nbsp;It uses the keyboard when location doesn't matter (shortcuts, typing) and your real, visible pointer for anything on screen: buttons, results, a tab, a window's ×.</td>
+<td valign="top"><img src="docs/assets/icons/star.svg" width="40" align="left" alt="">&nbsp;<b>Stays out of the way</b><br>&nbsp;One small floating star and a short note. Clicks pass through both, they never take focus, and they move away from your pointer.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/ask.svg" width="40" align="left" alt="">&nbsp;<b>Asks before risky actions</b><br>&nbsp;Sending, deleting, buying, posting and passwords get a card first. Answer it by voice ("yes" / "no") or with a click. Moving your mouse pauses Starfall; Esc twice stops it.</td>
+<td valign="top"><img src="docs/assets/icons/nothing.svg" width="40" align="left" alt="">&nbsp;<b>Keeps nothing</b><br>&nbsp;There is no chat history. A model call sends your request as text, plus a screenshot for on-screen tasks, to the provider you chose.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/fast.svg" width="40" align="left" alt="">&nbsp;<b>Fast where it can be</b><br>&nbsp;Known commands ("open Gmail", "close this tab", "scroll down") run without a model, about 1 s after you stop talking.</td>
+<td valign="top"><img src="docs/assets/icons/keys.svg" width="40" align="left" alt="">&nbsp;<b>Your choice of model</b><br>&nbsp;OpenAI, Anthropic, Google Gemini or OpenRouter with your API key, or a ChatGPT plan through the Codex CLI. Each model falls back to the other.</td>
+</tr>
+</table>
+
+> [!NOTE]
+> Status: a personal project at an early stage. Windows only, English speech. Tested on a 2-core laptop with 8 GB RAM.
+
+## ⚡ Quick start
+
+**One command.** Open PowerShell (not as administrator) and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/starsailor2/STARFALL/main/install.ps1 | iex
+```
+
+This puts Starfall in `%USERPROFILE%\Starfall` (with git if you have it, otherwise as a zip) and runs `setup.ps1` there.
+To use another folder, run `$env:STARFALL_DIR = 'D:\Starfall'` first. To use a ChatGPT plan through the Codex CLI,
+run `$env:STARFALL_CODEX = '1'` first. Run the command again to update.
+
+<details>
+<summary><b>Or step by step with git</b></summary>
+
+```powershell
+git clone https://github.com/starsailor2/STARFALL.git
+cd STARFALL
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+</details>
+
+<details>
+<summary><b>Or without git (download the ZIP)</b></summary>
+
+1. On GitHub: **Code → Download ZIP**, then unzip it, for example to `D:\Starfall`.
+2. In that folder, right-click an empty spot → **Open in Terminal**, then run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File setup.ps1
+   ```
+
+</details>
+
+`setup.ps1` does four things:
+
+- creates the Python environment;
+- downloads the Freefall engine (checksum-verified) and the speech models;
+- builds the browser helper;
+- skips anything already done, so you can run it again at any time.
+
+Nothing is installed system-wide: there are no services and no PATH or registry changes. Everything stays in the folder.
+
+| `setup.ps1` option | What it adds |
+|---|---|
+| *(none)* | The app, about 1 GB |
+| `-Codex` | Uses a ChatGPT plan through the Codex CLI. Do `npm install -g @openai/codex` and `codex login` first |
+| `-BenchModels` | Moonshine, Whisper and other models that the hearing benches compare against |
+| `-SkipModels` | Everything except the speech models |
+
+### Requirements
 
 | | |
 |---|---|
 | System | 64-bit Windows 10 or 11 |
-| Memory | 8 GB RAM; Starfall uses about 1 GB while running (the speech model is ~0.6–0.9 GB) |
-| Disk | about 1 GB (plus 0.5 GB for the optional Codex CLI, 0.9 GB for the optional bench models) |
-| Microphone | any: laptop, wired or Bluetooth headset. Starfall follows the one Windows is using |
-| Python | [uv](https://docs.astral.sh/uv/) (recommended: it fetches Python 3.12 itself) or Python 3.12 with Tk |
-| Browser | Google Chrome as the default browser works best (Edge works) |
-| A model | at least one: an **API key** for OpenAI, Anthropic, Google Gemini or OpenRouter, and/or a **ChatGPT plan** through the [Codex CLI](https://github.com/openai/codex) (needs Node.js) |
+| Memory | 8 GB RAM. Starfall uses about 1 GB while running (the speech model is 0.6–0.9 GB) |
+| Disk | About 1 GB, plus 0.5 GB for the optional Codex CLI and 0.9 GB for the optional bench models |
+| Microphone | Any: laptop, wired or Bluetooth headset. Starfall follows the one Windows is using |
+| Python | [uv](https://docs.astral.sh/uv/) (recommended, because it fetches Python 3.12 itself) or Python 3.12 with Tk |
+| Browser | Google Chrome as the default browser works best. Edge works too |
+| A model | At least one: an **API key** for OpenAI, Anthropic, Google Gemini or OpenRouter, and/or a **ChatGPT plan** through the [Codex CLI](https://github.com/openai/codex) (needs Node.js) |
 
-Built-in Windows parts it uses: the .NET Framework 4 compiler (to build the browser helper), `tar`, PowerShell.
+It also uses parts that come with Windows: the .NET Framework 4 compiler (to build the browser helper), `tar` and
+PowerShell.
 
-## Install
-
-```powershell
-git clone https://github.com/<you>/starfall.git
-cd starfall
-powershell -ExecutionPolicy Bypass -File setup.ps1
-```
-
-`setup.ps1` creates the Python environment, downloads the Freefall engine (checksum-verified) and the speech models,
-and builds the browser helper. Nothing is installed system-wide; everything stays in the folder. Run it again any
-time; finished parts are skipped. Options: `-Codex` (use a ChatGPT plan through the Codex CLI, after
-`npm install -g @openai/codex` and `codex login`), `-BenchModels` (extra models for the hearing benches).
-
-## First run
+## 🚀 First run
 
 1. Double-click **`Starfall.cmd`**. A star appears at the bottom right of the screen.
-2. Right-click it → **Settings**: paste an API key (stored encrypted in Windows Credential Manager, never in a file)
-   and pick the *fast* model (API) and the *deep* model (ChatGPT plan via Codex, or another API model).
-3. Click the star. The first time, one card asks to allow the microphone, the screen and the mouse/keyboard.
-4. Optional but recommended: run **`hearing\Record.cmd`** once and read 41 short lines. It makes your voiceprint, so
-   Starfall ignores TV and other people, and lets you measure how well it hears you (see [TESTING.md](TESTING.md)).
+2. Right-click it → **Settings**. Paste an API key; it is stored encrypted in Windows Credential Manager, never in a
+   file. Then pick the *fast* model and the *deep* model.
+3. Click the star (or press **Ctrl + Space**). The first time only, one card asks to allow the microphone, the screen
+   and the mouse and keyboard.
+4. Just talk. To stop, click the star again.
+5. Optional but recommended: run **`hearing\Record.cmd`** once and read 41 short lines (about 10 minutes). This makes
+   your voiceprint, so Starfall ignores the TV and other people. It also lets you measure how well Starfall hears you.
 
-Daily use and how it thinks: **[STARFALL-GUIDE.md](STARFALL-GUIDE.md)**.
+<p align="center"><img src="docs/assets/ui-moments.png" alt="Four moments: the one-time permission card, the listening note, step 2 of 5 with the pointer on YouTube's search box, and an approval card" width="100%"></p>
 
-## Models
+<p align="center"><img src="docs/assets/star-states.gif" alt="The button's states (ready, session on, working) and the floating star's states (listening, thinking, acting, paused)" width="100%"></p>
+
+### Things to say
+
+| You say | What happens | Path |
+|---|---|---|
+| "open YouTube", "open Notepad", "open my downloads" | Opens it, or switches to a YouTube tab that is already open | instant |
+| "new tab", "close this tab", "go back", "scroll down", "zoom in" | Done with the keyboard or the window's own buttons | instant |
+| "close the LinkedIn tab", "switch to the WhatsApp tab" | Finds that tab and uses the pointer on it | instant / model |
+| "search for MrBeast on YouTube and open his channel" | A 3-step plan, using YouTube's own search box | plan |
+| "open Gmail and check mail from Amazon" | A plan, read on screen | plan |
+| "what's the capital of Japan", "can you see me?" | An answer in the note, with the screen if needed | answer |
+| "research the best laptops under 80k and compare them" | Goes to the *deep* model | answer |
+| "stop" · "yes" / "no" · "no, use Edge instead" | Stops at once, answers a question, or replaces the task | instant |
+
+Hotkeys: **Ctrl + Space** works like clicking the star; Ctrl + Shift + L, Ctrl + Alt + S and Ctrl + Alt + Shift + Space
+do the same. If Ctrl + Space is taken, Starfall uses Ctrl + Shift + Space instead. **Esc twice** stops everything.
+
+## 🎬 See it work
+
+These are frames from the [real recording](docs/assets/live-run.mp4) above. Nothing was drawn in afterwards; only tab
+titles, profile pictures and the subscriptions list are blurred. The fast model planned 4 steps and Starfall did them on
+its own: open YouTube, type in YouTube's own search box, open the channel, open the newest video. Along the way it
+asked once before pressing Enter, because it couldn't tell which field had focus; the test answered "yes".
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/assets/live/live-1-search.jpg" alt="The star next to YouTube's search box with a Working note; the pointer is in the search box"><br><sub><b>Step 2/4</b> · The star rests beside YouTube's search box ("Working…"); the pointer is in the box.</sub></td>
+<td width="50%" align="center"><img src="docs/assets/live/live-2-channel-click.jpg" alt="The channel page loading after the click, the star beside the search box"><br><sub><b>Step 3/4</b> · It clicked MrBeast's channel in YouTube's results; the page is loading.</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/assets/live/live-3-channel-open.jpg" alt="The note says MrBeast's YouTube channel is open"><br><sub>It checks the new screen, then says so: "MrBeast's YouTube channel is open."</sub></td>
+<td align="center"><img src="docs/assets/live/live-4-video.jpg" alt="Over the playing video the note says the newest video is open on its YouTube watch page"><br><sub><b>Step 4/4</b> · "The newest video is open on its YouTube watch page."</sub></td>
+</tr>
+</table>
+
+> [!IMPORTANT]
+> **Why you can't see Starfall in a normal screenshot.** Starfall hides its own windows (the star, the note, the cards
+> and the warm "in control" border) from **every** screen capture. It calls `SetWindowDisplayAffinity`
+> with `WDA_EXCLUDEFROMCAPTURE` so that the model never sees or clicks its own overlay
+> ([hud.py](desktop/hud.py)). PrintScreen, the Snipping Tool and screen recorders leave them out too. This recording was
+> made with `STARFALL_CAPTURE_OVERLAY=1`, which turns that off ([docs/tools/record_live.py](docs/tools/record_live.py)).
+> In the smaller pictures elsewhere on this page (first run, the star's states), the overlay is drawn with Starfall's
+> own artwork code.
+
+There is also a [narrated replay](docs/assets/demo.mp4) of an earlier 5-step run (41 s, ending with a Like). It shows
+the plan beside each step, drawn over that run's real screens.
+
+### Proof that it listens
+
+This is what a real session looked like, as Starfall logged it and as
+[`hearing/live_report.py`](hearing/live_report.py) prints it. Each entry shows:
+
+- the exact words heard;
+- how long after you stopped talking the words were ready;
+- your voice score and the room's signal-to-noise ratio;
+- what happened next. Note the sound it **dropped because it was not your voice** (score 0.02).
+
+<p align="center"><img src="docs/assets/live-session.png" alt="live_report.py output from a real session: sentences heard, timings, a sentence dropped as not your voice, tasks and answers" width="100%"></p>
+
+Run it on your own sessions with `.venv\Scripts\python.exe hearing\live_report.py --last 40`.
+
+## 🧠 How it works
+
+```mermaid
+flowchart TD
+  MIC["🎙️ Microphone"] --> VAD["Silero VAD<br/>start / stop of speech"]
+  VAD --> VP{"Voiceprint<br/>is it you?"}
+  VP -- "no: TV, other people" --> DROP["dropped"]
+  VP -- yes --> ASR["Parakeet<br/>words in ~0.5 s"]
+  ASR --> KNOWN{"Known<br/>command?"}
+  KNOWN -- yes --> RUN["runs at once<br/>no model"]
+  KNOWN -- no --> FAST["Fast model<br/>for me? act or answer?"]
+  FAST -- answer --> NOTE["answer in the note"]
+  FAST -- act --> PLAN["Plan<br/>step 1, 2, 3…"]
+  PLAN --> STEP["Each step<br/>screenshot → act → check"]
+  STEP -- "risky" --> ASK["asks first"]
+  STEP --> DONE["next step or done"]
+```
+
+The parts on your PC are separate processes that talk in JSON lines over pipes:
+
+```mermaid
+flowchart LR
+  subgraph VENV[".venv, Python 3.12"]
+    APP["starfall.py<br/>star, note, hotkeys, routing"]
+    HEAR["hearing.py<br/>mic, VAD, voiceprint, Parakeet"]
+  end
+  subgraph ENGINE["Freefall engine, its own Python"]
+    CHAT["chat worker<br/>answers, intent"]
+    DESK["desktop worker<br/>sees the screen, acts"]
+  end
+  UIA["BrowserControls.exe<br/>tabs, buttons, page controls"]
+  MODELS["Your model<br/>API or ChatGPT plan"]
+  APP <--> HEAR
+  APP <--> CHAT
+  APP <--> DESK
+  DESK <--> UIA
+  CHAT --> MODELS
+  DESK --> MODELS
+```
+
+| Stage | What happens | Why |
+|---|---|---|
+| Hear | Silero VAD ends a sentence after a 0.5 s pause. A loudness gate stops TV and other voices from holding it open | Shorter pauses cut sentences in two (measured on real recordings) |
+| Is it you | A CAM++ voiceprint compares each sentence with yours, learned per microphone | Other people and the TV never become commands |
+| Words | Parakeet writes the sentence on your PC; [`hearing_fix.py`](desktop/hearing_fix.py) repairs the wake word and app names | 19/19 commands exact on the author's recordings; audio never leaves the PC |
+| Instant | Known commands run without a model: apps, sites, tabs, window buttons, scrolling, shortcuts | ~0.1–1 s |
+| Understand | The fast model decides whether it's for Starfall, whether to act or answer, and the ordered steps | One call, ~1.5–3 s |
+| Plan | Steps run one at a time ("Step 2/5" in the note). Each step knows the whole goal; a failed step is retried once | Like a person: look, act, check |
+| Act | The planner sees a screenshot, the page's named controls and the window's tabs and buttons, and writes one action at a time | Exact positions, no blind clicking |
+
+**Keyboard or pointer?** The question is whether the action depends on *where* something is on screen.
+
+- **No → keyboard:** shortcuts, opening apps and sites, typing into a field that is already active.
+- **Yes → the pointer:** it glides there visibly and rests a moment, so hover effects such as a tab's × appear. Then
+  it clicks.
+
+Learn more:
+
+- [STARFALL-GUIDE.md](STARFALL-GUIDE.md): daily use, speaking while it works, microphones, adding your own flows.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): processes, message types, the life of one request, the command
+  language and safety gate, model routing, the session log and extension points.
+
+## 📈 How well it hears
+
+<p align="center"><img src="docs/assets/hearing-bench.png" alt="Bar chart: words heard right, from 97.9% clean down to 0.5% with other voices at 10 dB" width="100%"></p>
+
+These numbers come from the author's own 41 recorded lines on a laptop microphone, through the live pipeline. Fan
+noise and hiss cost a little. Other people talking at nearly your volume is the hard case: there, the voiceprint drops
+sentences it can't attribute to you instead of acting on them. Measure your own voice and room with the benches in
+[TESTING.md](TESTING.md) and [hearing/README.md](hearing/README.md).
+
+| Speed you can expect (2-core laptop, API model) | Time |
+|---|---|
+| Time, date, sums | Instant |
+| Words ready after you stop speaking | ~1 s |
+| Known commands (open, tabs, window buttons, scroll) | ~1–2 s after you stop |
+| A question answered | ~3–5 s |
+| A multi-step task | ~5–20 s per step on screen; most of it is the model looking at the screenshot |
+
+## 🧩 Models
 
 | Job | Model | Runs | Size |
 |---|---|---|---|
@@ -65,55 +284,140 @@ Daily use and how it thinks: **[STARFALL-GUIDE.md](STARFALL-GUIDE.md)**.
 | Doing each step (sees the screen) | fast model; **deep** model for research, writing, planning | API / ChatGPT plan | – |
 | Answers in words | same | API / ChatGPT plan | – |
 
-Each model falls back to the other when one is unavailable (usage limit, outage, missing key).
+The fast and deep models stand in for each other when one is unavailable (usage limit, outage, missing key). With no
+API key saved, the fast jobs go to the deep model.
 
-## Size
+## 🔒 Privacy and safety
 
-| Part | Size | In the repository? |
-|---|---|---|
-| Starfall's code, docs and tests | ~0.5 MB | yes |
-| `.venv` (Python 3.12, sherpa-onnx, sounddevice, Pillow…) | ~120 MB | no, setup.ps1 |
-| `runtime/` Freefall engine and its Python | 86 MB | no, setup.ps1 |
-| `hearing/models` Parakeet, Silero, CAM++ | ~660 MB | no, setup.ps1 |
-| `desktop/codex` Codex CLI copy (optional) | ~470 MB | no, `setup.ps1 -Codex` |
-| Total installed | **about 0.9 GB** (1.4 GB with Codex) | |
-
-## Privacy and safety
-
-- **Audio stays on your PC.** Speech recognition and the voiceprint are local. Sentence audio exists only in memory.
-- **What goes to a model:** your request as text and, for tasks on screen, a screenshot, to the provider you chose.
-  Starfall's own star and notes are excluded from its screenshots.
-- **Kept on your PC only, in `state/`:** settings, your voiceprint, your optional recordings and a size-capped session
-  log of what was heard and done (for tuning; set `"session_log": false` in `state/settings.json` to turn it off).
-  `state/` is never committed.
+- **Audio stays on your PC.** Speech recognition and the voiceprint run locally. The audio of a sentence exists only in
+  memory.
+- **What goes to a model:** your request as text and, for tasks on screen, a screenshot, sent to the provider you chose.
+  Starfall's own star and notes are never in those screenshots.
+- **What is kept, on your PC only, in `state/`:** settings, your voiceprint, your optional recordings and a size-capped
+  session log of what was heard and done (used for tuning). Set `"session_log": false` in `state/settings.json` to turn
+  the log off. `state/` is never committed.
 - **API keys** live in Windows Credential Manager (`Starfall/<KEY_NAME>`) and are given only to Starfall's workers.
-- **Acting safely:** moving your mouse pauses it; Esc twice stops everything; sending, deleting, buying, posting and
-  passwords always ask first; Starfall runs only a Codex binary nobody else can modify.
+- **Acting safely:**
+  - Moving your mouse pauses Starfall, and Esc twice stops everything.
+  - Sending, deleting, buying, posting and passwords ask first. This comes from fixed rules plus a risk score, so it
+    is a strong guard, not a promise.
+  - It doesn't ask for Enter in a search box or for your own exact "close this tab" command.
+  - It runs only a Codex binary that nobody else can modify.
 
-## How it fits together
+## 🛠️ Make it yours
+
+| To add… | Edit | Checked by |
+|---|---|---|
+| A site ("open my dashboard") | `SITES` in [desktop/daily_commands.py](desktop/daily_commands.py) | `tests/test_smart_actions.py` |
+| An app | [desktop/app_launcher.py](desktop/app_launcher.py) | `tests/test_smart_actions.py` |
+| An instant command | [desktop/quick_commands.py](desktop/quick_commands.py) | `tests/test_interactivity.py` |
+| A step recipe (a flow) | [desktop/knowledge/flows.md](desktop/knowledge/flows.md); no restart needed | `tests/test_smart_actions.py` |
+| A word the recogniser gets wrong | [desktop/hearing_fix.py](desktop/hearing_fix.py) | the hearing benches |
+
+The full list of extension points is in [docs/ARCHITECTURE.md § 7](docs/ARCHITECTURE.md#7-extension-points).
+
+## 🩺 Troubleshooting
+
+<details>
+<summary><b>"Starfall is not set up yet"</b> when double-clicking Starfall.cmd</summary>
+
+Run `powershell -ExecutionPolicy Bypass -File setup.ps1` in the Starfall folder. It stops with a clear message if
+something is missing (uv or Python 3.12, a download, the .NET compiler); fix that and run it again.
+</details>
+
+<details>
+<summary><b>"Install uv or Python 3.12 (with Tk)"</b></summary>
+
+Install uv with `powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/install.ps1 | iex"`, open a new
+terminal and run setup again. uv fetches Python 3.12 by itself.
+</details>
+
+<details>
+<summary><b>It doesn't hear me, or hears the wrong microphone</b></summary>
+
+Starfall listens on the microphone Windows is using now and follows changes within about 2 s; the note says
+"Listening on …". Pick the microphone in Windows (Settings → System → Sound → Input) or pin one in Starfall's Settings.
+If your voice is dropped as "not your voice", record again with `hearing\Record.cmd` on that microphone.
+</details>
+
+<details>
+<summary><b>The star doesn't appear in my screenshots or screen recording</b></summary>
+
+This is by design (see [See it work](#-see-it-work)). To record a demo with the overlay visible, start Starfall like
+this. While it's on, the model's screenshots include the overlay too.
+
+```powershell
+$env:STARFALL_CAPTURE_OVERLAY = '1'; .\.venv\Scripts\pythonw.exe desktop\starfall.py
+```
+</details>
+
+<details>
+<summary><b>Ctrl + Space doesn't do anything</b></summary>
+
+Another app has it. Starfall then registers Ctrl + Shift + Space instead; Ctrl + Shift + L and Ctrl + Alt + S also
+work, and so does clicking the star.
+</details>
+
+<details>
+<summary><b>The browser helper did not build</b></summary>
+
+[desktop/BuildBrowserControls.ps1](desktop/BuildBrowserControls.ps1) compiles it with the .NET Framework 4 compiler
+that ships with Windows, `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`. Check that the file exists, run
+that script on its own to see the compiler's message, then run setup again.
+</details>
+
+<details>
+<summary><b>A step stopped with "the browser control changed or is covered"</b></summary>
+
+The page moved between looking and acting, so nothing was sent; that is the safe outcome. Say the request again, or
+keep the window in front and leave the mouse alone while it works.
+</details>
+
+## 📁 Project layout
 
 | Path | What it is |
 |---|---|
-| `Starfall.cmd`, `setup.ps1`, `requirements.txt` | Launcher, installer, Python requirements |
+| `install.ps1`, `setup.ps1`, `Starfall.cmd`, `requirements.txt` | One-command installer, setup, launcher, Python requirements |
 | `desktop/starfall.py` | The app: the star, the session, understanding, step plans, model routing, workers, settings |
-| `desktop/hud.py`, `desktop/layered.py` | The floating star and its note (click-through), the star artwork |
+| `desktop/hud.py`, `desktop/layered.py`, `desktop/glow.py` | The floating star and its note (click-through), the star artwork, the "in control" border |
 | `desktop/hearing.py`, `desktop/hearing_fix.py` | Hearing worker (microphone → Silero VAD → voiceprint → Parakeet) and word fixes |
-| `desktop/intent.py`, `session_router.py`, `live_voice.py` | Is it for Starfall? act / answer? which steps? |
-| `desktop/worker.py`, `live_desktop.py`, `conversation.py` | Engine workers: doing steps on screen; answers, routing |
+| `desktop/intent.py`, `session_router.py`, `live_voice.py` | Is it for Starfall? Act or answer? Which steps? |
+| `desktop/worker.py`, `live_desktop.py`, `conversation.py` | Engine workers: doing steps on screen; answers and routing |
 | `desktop/quick_commands.py`, `daily_commands.py`, `app_launcher.py` | Instant commands, known sites and apps, windows |
 | `desktop/browser_controls.py`, `BrowserControls.cs` | Reads pages, tabs and window buttons through Windows UI Automation |
 | `desktop/providers.py`, `windows_codex.py` | Model chain and API keys; the trusted Codex binary |
 | `desktop/knowledge/` | The playbook and flows the planner reads before every step |
 | `hearing/` | Voice recorder, benches (accuracy, noise, voiceprint), live session report |
 | `tests/` | Unit tests, the full-flow UI check, and `live_task.py` for a real end-to-end run |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), the README's pictures and video (`docs/assets/`) and the scripts that make them (`docs/tools/`) |
 
-## Tests
+**Installed size:** about 0.9 GB (1.4 GB with Codex). The repository itself is a few MB; `.venv` (~120 MB), the engine
+in `runtime/` (86 MB) and the speech models in `hearing/models` (~660 MB) come from `setup.ps1`.
 
-See [TESTING.md](TESTING.md): unit tests, the UI flow check, benches on your own recordings, live session reports,
-and `tests\live_task.py "<request>"` for a real run on your desktop.
+## 🧪 Tests
+
+```powershell
+runtime\PFiles64\Freefall\brain\python\python.exe tests\test_smart_actions.py      # and the other tests\test_*.py
+.venv\Scripts\python.exe tests\check_simple_ui.py                                    # the whole app with fake workers
+.venv\Scripts\python.exe tests\live_task.py "open MrBeast's channel on YouTube"      # a real run: moves your pointer
+```
+
+[TESTING.md](TESTING.md) covers the hearing benches on your own recordings, live session reports and the targets
+every change is tuned against.
+
+## 📚 Documentation
+
+| Document | For |
+|---|---|
+| [STARFALL-GUIDE.md](STARFALL-GUIDE.md) | Using Starfall every day and how it thinks |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers: processes, messages, command language, safety gate, logs, extension points |
+| [TESTING.md](TESTING.md) | Unit tests, UI check, live runs, hearing benches, targets |
+| [hearing/README.md](hearing/README.md) | Recording your voice and scoring speech engines |
+| [PROVENANCE.md](PROVENANCE.md) | Every third-party component and model, with versions and licences |
+| [docs/assets/README.md](docs/assets/README.md) | How the README's pictures and video were made, and how to remake them |
 
 ## Credits and licence
 
 MIT, see [LICENSE](LICENSE). Built on [Freefall](https://github.com/walidboulanouar/freefall) (MIT) and
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with NVIDIA Parakeet, Silero VAD and WeSpeaker models:
-sources, versions and licences in [PROVENANCE.md](PROVENANCE.md).
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with NVIDIA Parakeet, Silero VAD and WeSpeaker models. Sources,
+versions and licences are in [PROVENANCE.md](PROVENANCE.md). The star artwork is drawn by Starfall's own code.
