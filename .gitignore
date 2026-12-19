@@ -30,3 +30,6 @@ __pycache__/
 *.log
 Thumbs.db
 desktop.ini
+
+# Rust build output (setup.ps1 builds face/ into desktop/starfall-face.exe)
+face/target/

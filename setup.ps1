@@ -5,10 +5,14 @@ Safe to run again; finished parts are skipped.
     powershell -ExecutionPolicy Bypass -File setup.ps1                  the app (about 1 GB)
     powershell -ExecutionPolicy Bypass -File setup.ps1 -Codex           also use a ChatGPT plan through the Codex CLI
     powershell -ExecutionPolicy Bypass -File setup.ps1 -BenchModels     also the models the hearing benches compare
+    powershell -ExecutionPolicy Bypass -File setup.ps1 -Rust            also install Rust (per user) for the native face
+
+The native face (face/, Rust) draws the star at 60 fps; it is built when Rust is installed, otherwise Starfall
+draws its star with Python as before.
 
 Nothing is installed system-wide: no services, no PATH or registry changes. It all lives in this folder.
 #>
-param([switch]$Codex, [switch]$BenchModels, [switch]$SkipModels)
+param([switch]$Codex, [switch]$BenchModels, [switch]$SkipModels, [switch]$Rust)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without its progress bar
 $Root = $PSScriptRoot
@@ -95,6 +99,42 @@ Step 'Browser helper (built from desktop/BrowserControls.cs)'
 & (Join-Path $Root 'desktop\BuildBrowserControls.ps1')
 if ($LASTEXITCODE) { throw 'The browser helper did not build (needs the .NET Framework 4 compiler that ships with Windows).' }
 Done 'desktop/Starfall.BrowserControls.exe'
+
+Step 'Native face (face/, Rust: the star, notes and glow at 60 fps)'
+$cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
+$rustup = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe'
+if (-not (Test-Path $cargo) -and $Rust) {
+    # rustup, per user (no admin, nothing system-wide), checked against the published SHA-256
+    $dist = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
+    $init = Join-Path $env:TEMP 'starfall-rustup-init.exe'
+    Download $dist $init
+    Download "$dist.sha256" "$init.sha256"
+    $want = ((Get-Content "$init.sha256" -Raw) -split '\s+')[0].ToLower()
+    $have = (Get-FileHash $init -Algorithm SHA256).Hash.ToLower()
+    Remove-Item "$init.sha256"
+    if ($have -ne $want) { Remove-Item $init; throw "rustup installer checksum mismatch ($have)" }
+    & $init -y --profile minimal --default-toolchain none | Out-Null
+    $code = $LASTEXITCODE; Remove-Item $init
+    if ($code) { throw 'Installing Rust failed.' }
+}
+if (Test-Path $cargo) {
+    # face/rust-toolchain.toml pins the GNU toolchain: it links on its own, no Visual Studio needed
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # cargo reports progress on stderr
+    & $rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal 2>&1 | Out-Null
+    Push-Location (Join-Path $Root 'face')
+    & $cargo build --release --quiet 2>&1 | Out-Null
+    $built = -not $LASTEXITCODE
+    Pop-Location
+    $ErrorActionPreference = $previous
+    if ($built) {
+        Copy-Item (Join-Path $Root 'face\target\release\starfall-face.exe') (Join-Path $Root 'desktop\starfall-face.exe') -Force
+        Done 'desktop/starfall-face.exe (Starfall.cmd starts it)'
+    } else {
+        Write-Host '   the native face did not build (run: cargo build --release in face\); Starfall draws its star with Python' -ForegroundColor Yellow
+    }
+} else {
+    Write-Host '   skipped: Rust is not installed (add -Rust to install it); Starfall draws its star with Python' -ForegroundColor Yellow
+}
 
 if ($Codex) {
     Step 'Codex CLI for a ChatGPT plan (optional)'

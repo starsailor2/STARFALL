@@ -58,10 +58,12 @@ def load_settings(path):
 
 
 class Starfall:
-    def __init__(self, settings_path=STATE / 'settings.json'):
+    def __init__(self, settings_path=STATE / 'settings.json', face=None):
+        """face: a face_link.FaceLink when the native face (starfall-face.exe) draws the star; else Tk draws it."""
+        self.face = face
         self.settings_path = Path(settings_path)
         self.settings = load_settings(self.settings_path)
-        self.events = queue.Queue()
+        self.events = face.events if face else queue.Queue()  # the face's messages arrive in the same queue
         self.closed = False
         self.session = False
         self.takeover = False
@@ -97,9 +99,15 @@ class Starfall:
         self.root.report_callback_exception = self.log_error
         style_ = ttk.Style(); style_.theme_use('clam')
         style_.configure('TCombobox', fieldbackground=PANEL, background=PANEL, foreground=TEXT, arrowcolor=MUTED)
-        self.build_star()
-        self.hud = Hud(self.root, {'submit': self.session_submit})
-        self.glow = ControlGlow(self.root)
+        if self.face:  # the native face draws the button, the star, notes, approvals and the glow
+            from face_link import RemoteGlow, RemoteHud
+            self.star_state, self.star_hover = 'idle', False
+            self.hud = RemoteHud(self.face)
+            self.glow = RemoteGlow(self.face)
+        else:
+            self.build_star()
+            self.hud = Hud(self.root, {'submit': self.session_submit})
+            self.glow = ControlGlow(self.root)
         self.overlay = tk.Toplevel(self.root)
         self.overlay.overrideredirect(True)
         self.overlay.configure(bg='#010101')
@@ -113,8 +121,9 @@ class Starfall:
             exclude_from_capture(window)
         try:self.open_request_mtime = OPEN_REQUEST.stat().st_mtime_ns  # an old request is not a click
         except OSError:self.open_request_mtime = 0
-        hotkeys = threading.Thread(target=self.hotkeys, daemon=True)
-        self.threads.append(hotkeys); hotkeys.start()
+        if not self.face:  # the face has the hotkeys and Esc twice
+            hotkeys = threading.Thread(target=self.hotkeys, daemon=True)
+            self.threads.append(hotkeys); hotkeys.start()
         self.root.after(60, self.poll)
         self.root.after(180, self.track_focus)
         self.root.after(350, self.check_open_request)
@@ -166,6 +175,9 @@ class Starfall:
     def set_star(self, state=None, hover=None):
         if state is not None:self.star_state = state
         if hover is not None:self.star_hover = hover
+        if self.face:
+            if state is not None:self.face.send({'t': 'button', 'state': self.star_state})
+            return
         self.star_window.show(self.star_frames[self.star_state, self.star_hover], *self.star_xy)
 
     def star_drag(self, event):
@@ -238,6 +250,7 @@ class Starfall:
 
     def button_centre(self):
         """Where the floating star starts when it flies out of the button."""
+        if self.face:return 'button'  # the face knows where its button is
         frame = self.star_frames['idle', False]
         return (self.star_xy[0] + frame.width / 2 - self.hud.size / 2, self.star_xy[1] + frame.height / 2 - self.hud.size / 2)
 
@@ -745,6 +758,15 @@ class Starfall:
         kind = event.get('type')
         if kind == 'toggle':self.toggle_session(); return
         if kind == 'emergency_stop':self.end_session('Esc twice'); return
+        if kind == 'face_answer':self.hud.face_answer(event.get('id'), event.get('value')); return
+        if kind == 'face_menu':
+            item = event.get('item')
+            if item == 'settings':self.settings_window()
+            elif item == 'quit':self.quit()
+            elif item == 'toggle':self.toggle_session()
+            return
+        if kind == 'face_exited':self.quit(); return
+        if kind == 'face_ready':return
         if str(event.get('req', '')).startswith('test-'):
             if kind == 'result':self.finish_model_test(event)
             return
@@ -934,9 +956,11 @@ class Starfall:
 
     # ---- quit ------------------------------------------------------------------
     def quit(self):
+        if self.closed:return
         self.end_session('quit')
         self.closed = True
         self.glow.close()
+        if self.face:self.face.send({'t': 'quit'})
         workers = [p for p in (self.chat_worker, self.hearing, self.close_desktop_worker()) if p]
         for proc in (self.chat_worker, self.hearing):
             if proc:
@@ -961,8 +985,12 @@ def main():
     if kernel.GetLastError() == 183:  # already running: that counts as a click on its star
         OPEN_REQUEST.write_text(str(time.time()))
         return
+    face = None
+    if '--face' in sys.argv:  # started by starfall-face.exe, which draws; we think
+        from face_link import FaceLink
+        face = FaceLink(queue.Queue()).start()
     try:
-        Starfall().root.mainloop()
+        Starfall(face=face).root.mainloop()
     except Exception:
         import traceback
         (STATE / 'starfall-error.log').write_text(traceback.format_exc(), encoding='utf-8')

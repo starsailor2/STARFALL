@@ -52,6 +52,20 @@ SOFTWARE.
 | NumPy | PyPI | BSD-3-Clause | audio maths |
 | Pillow | PyPI | MIT-CMU | the star and notes artwork |
 
+## Native face (face/, built from source by setup.ps1)
+
+`starfall-face.exe` is built on your PC from Starfall's own Rust code in `face/`; no binary is distributed. Its
+Rust packages come from [crates.io](https://crates.io) at the versions locked in `face/Cargo.lock`.
+
+| Component | Licence | Used for |
+|---|---|---|
+| Rust toolchain (`stable-x86_64-pc-windows-gnu`, via [rustup](https://rustup.rs)) | MIT / Apache-2.0 | building the face; its bundled MinGW linker means no Visual Studio is needed |
+| [tiny-skia](https://github.com/linebender/tiny-skia) 0.12 (and tiny-skia-path) | BSD-3-Clause | drawing the star, the notes, the card and the glow |
+| [fontdue](https://github.com/mooman219/fontdue) 0.9 | MIT / Apache-2.0 / Zlib | text, in the Segoe UI font that ships with Windows (read from `C:\Windows\Fonts`, not copied) |
+| [serde_json](https://github.com/serde-rs/json) 1 | MIT / Apache-2.0 | the JSON messages between the face and the brain |
+| [windows-sys](https://github.com/microsoft/windows-rs) 0.59 (and windows-targets) | MIT / Apache-2.0 | Windows API bindings: layered windows, hotkeys, menus |
+| png 0.18, and the small crates these pull in (`face/Cargo.lock`) | MIT / Apache-2.0 | `--render` writes PNG files |
+
 ## Optional
 
 | Component | Where it comes from | Licence | Used for |

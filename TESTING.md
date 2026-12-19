@@ -11,6 +11,13 @@ runtime\PFiles64\Freefall\brain\python\python.exe tests\test_smart_actions.py   
 workers: the star, the one-time Allow, instant commands, fast/deep model routing, step plans, retries, approvals by
 voice, corrections and queued requests while busy, and that nothing is kept.
 
+## 1b. The native face (about 30 s; the star, a note, a card and the glow show for a few seconds)
+```
+cd face; cargo test --release; cd ..                                            the artwork and layout
+.venv\Scripts\python.exe tests\check_face.py                                    the brain with a fake face, the real face with a scripted brain, the pipes
+.\face\target\release\starfall-face.exe --render state\face-render              every piece of artwork as PNG files, and ms per frame
+```
+
 ## 2. A real task, end to end (moves your pointer: leave the mouse alone)
 Close Starfall first (this uses its own copy), then:
 ```

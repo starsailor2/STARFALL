@@ -46,10 +46,32 @@ button and clicks it. Starfall types, and checks the screen before the next step
 <td valign="top"><img src="docs/assets/icons/nothing.svg" width="40" align="left" alt="">&nbsp;<b>Keeps nothing</b><br>&nbsp;There is no chat history. A model call sends your request as text, plus a screenshot for on-screen tasks, to the provider you chose.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/assets/icons/fast.svg" width="40" align="left" alt="">&nbsp;<b>Fast where it can be</b><br>&nbsp;Known commands ("open Gmail", "close this tab", "scroll down") run without a model, about 1 s after you stop talking.</td>
+<td valign="top"><img src="docs/assets/icons/fast.svg" width="40" align="left" alt="">&nbsp;<b>Fast where it can be</b><br>&nbsp;Known commands ("open Gmail", "close this tab", "scroll down") run without a model, about 1 s after you stop talking. A native Rust face draws the star at 60 fps, and model connections stay warm.</td>
 <td valign="top"><img src="docs/assets/icons/keys.svg" width="40" align="left" alt="">&nbsp;<b>Your choice of model</b><br>&nbsp;OpenAI, Anthropic, Google Gemini or OpenRouter with your API key, or a ChatGPT plan through the Codex CLI. Each model falls back to the other.</td>
 </tr>
 </table>
+
+### ⚡ The native face (Rust)
+
+The star, its states, the notes, the Allow / Cancel card and the glow round the screen are drawn by
+`starfall-face.exe`, a small native program written in Rust ([face/](face/)). It starts Starfall's Python brain
+in the background, so the star is there at once, and it animates in step with your screen. The brain keeps
+doing the listening, understanding and planning.
+
+| Measured on a 2-core laptop | Python-drawn star | Native face |
+|---|---|---|
+| Star on screen after you start Starfall | 0.52–0.60 s | **0.18–0.19 s** |
+| Drawing one frame of the star | 7.7 ms | **0.5 ms** |
+| Animation | ~20 frames a second | **~60 fps** (with the screen's refresh) |
+| Program size | – | 0.8 MB |
+
+`setup.ps1` builds the face when Rust is installed (`setup.ps1 -Rust` installs it for your user; no Visual Studio
+needed). Without it, Starfall draws its star with Python, exactly as before. How the two talk:
+[docs/ARCHITECTURE.md § 9](docs/ARCHITECTURE.md#9-the-native-face-face-rust).
+
+Most of the waiting in a task is the model itself (about 2 s to decide and about 2 s per step on screen), so the
+face makes Starfall feel quicker and smoother rather than shortening those. To trim them, Starfall keeps its model
+connections open for 60 s and opens the connection while you are still talking.
 
 > [!NOTE]
 > Status: a personal project at an early stage. Windows only, English speech. Tested on a 2-core laptop with 8 GB RAM.
@@ -64,7 +86,8 @@ irm https://raw.githubusercontent.com/starsailor2/STARFALL/main/install.ps1 | ie
 
 This puts Starfall in `%USERPROFILE%\Starfall` (with git if you have it, otherwise as a zip) and runs `setup.ps1` there.
 To use another folder, run `$env:STARFALL_DIR = 'D:\Starfall'` first. To use a ChatGPT plan through the Codex CLI,
-run `$env:STARFALL_CODEX = '1'` first. Run the command again to update.
+run `$env:STARFALL_CODEX = '1'` first. For the native, faster star (it installs Rust for your user), run
+`$env:STARFALL_RUST = '1'` first. Run the command again to update.
 
 <details>
 <summary><b>Or step by step with git</b></summary>
@@ -103,6 +126,7 @@ Nothing is installed system-wide: there are no services and no PATH or registry 
 | `-Codex` | Uses a ChatGPT plan through the Codex CLI. Do `npm install -g @openai/codex` and `codex login` first |
 | `-BenchModels` | Moonshine, Whisper and other models that the hearing benches compare against |
 | `-SkipModels` | Everything except the speech models |
+| `-Rust` | Installs Rust for your user (checksum-verified, about 1 GB) so the native face is built. If Rust is already installed, the face is built anyway |
 
 ### Requirements
 
@@ -114,6 +138,7 @@ Nothing is installed system-wide: there are no services and no PATH or registry 
 | Microphone | Any: laptop, wired or Bluetooth headset. Starfall follows the one Windows is using |
 | Python | [uv](https://docs.astral.sh/uv/) (recommended, because it fetches Python 3.12 itself) or Python 3.12 with Tk |
 | Browser | Google Chrome as the default browser works best. Edge works too |
+| Optional: Rust | For the native face: the star appears in about 0.2 s (0.5–0.6 s otherwise) and animates at 60 fps. `setup.ps1 -Rust` installs it; no Visual Studio needed |
 | A model | At least one: an **API key** for OpenAI, Anthropic, Google Gemini or OpenRouter, and/or a **ChatGPT plan** through the [Codex CLI](https://github.com/openai/codex) (needs Node.js) |
 
 It also uses parts that come with Windows: the .NET Framework 4 compiler (to build the browser helper), `tar` and
@@ -212,12 +237,14 @@ flowchart TD
   STEP --> DONE["next step or done"]
 ```
 
-The parts on your PC are separate processes that talk in JSON lines over pipes:
+The parts on your PC are separate processes that talk in JSON lines over pipes. The native face (Rust) draws
+everything you see; without it, `starfall.py` draws the star itself.
 
 ```mermaid
 flowchart LR
+  FACE["starfall-face.exe (Rust)<br/>star, notes, glow, hotkeys, 60 fps"]
   subgraph VENV[".venv, Python 3.12"]
-    APP["starfall.py<br/>star, note, hotkeys, routing"]
+    APP["starfall.py<br/>sessions, routing, plans"]
     HEAR["hearing.py<br/>mic, VAD, voiceprint, Parakeet"]
   end
   subgraph ENGINE["Freefall engine, its own Python"]
@@ -226,6 +253,7 @@ flowchart LR
   end
   UIA["BrowserControls.exe<br/>tabs, buttons, page controls"]
   MODELS["Your model<br/>API or ChatGPT plan"]
+  FACE <--> APP
   APP <--> HEAR
   APP <--> CHAT
   APP <--> DESK
@@ -359,6 +387,20 @@ work, and so does clicking the star.
 </details>
 
 <details>
+<summary><b>"The native face did not build"</b> (or "skipped: Rust is not installed")</summary>
+
+Starfall still works: it draws its star with Python. To get the native face, run `setup.ps1 -Rust` (installs Rust
+for your user), or build it yourself from PowerShell:
+
+```powershell
+cd face; cargo build --release; copy target\release\starfall-face.exe ..\desktop\
+```
+
+Build from PowerShell or cmd, not Git Bash: Git Bash puts its own `link.exe` first on the PATH. The face uses the
+GNU Rust toolchain pinned in `face/rust-toolchain.toml`, so Visual Studio is not needed.
+</details>
+
+<details>
 <summary><b>The browser helper did not build</b></summary>
 
 [desktop/BuildBrowserControls.ps1](desktop/BuildBrowserControls.ps1) compiles it with the .NET Framework 4 compiler
@@ -378,6 +420,8 @@ keep the window in front and leave the mouse alone while it works.
 | Path | What it is |
 |---|---|
 | `install.ps1`, `setup.ps1`, `Starfall.cmd`, `requirements.txt` | One-command installer, setup, launcher, Python requirements |
+| `face/` | The native face in Rust (`starfall-face.exe`): the button, the star's states, notes, approvals and the glow at 60 fps; it starts the brain ([ARCHITECTURE.md § 9](docs/ARCHITECTURE.md#9-the-native-face-face-rust)) |
+| `desktop/face_link.py` | The brain's side of the face: the same HUD interface, sent as JSON lines |
 | `desktop/starfall.py` | The app: the star, the session, understanding, step plans, model routing, workers, settings |
 | `desktop/hud.py`, `desktop/layered.py`, `desktop/glow.py` | The floating star and its note (click-through), the star artwork, the "in control" border |
 | `desktop/hearing.py`, `desktop/hearing_fix.py` | Hearing worker (microphone → Silero VAD → voiceprint → Parakeet) and word fixes |
@@ -399,6 +443,8 @@ in `runtime/` (86 MB) and the speech models in `hearing/models` (~660 MB) come f
 ```powershell
 runtime\PFiles64\Freefall\brain\python\python.exe tests\test_smart_actions.py      # and the other tests\test_*.py
 .venv\Scripts\python.exe tests\check_simple_ui.py                                    # the whole app with fake workers
+.venv\Scripts\python.exe tests\check_face.py                                         # the native face and its link
+cd face; cargo test --release                                                          # the face's own tests
 .venv\Scripts\python.exe tests\live_task.py "open MrBeast's channel on YouTube"      # a real run: moves your pointer
 ```
 

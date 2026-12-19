@@ -386,6 +386,60 @@ How it is done:
   With it on, the model's screenshots include the overlays too. [tests/check_simple_ui.py:37](../tests/check_simple_ui.py#L37)
   sets it only when given a screenshot folder.
 
+## 9. The native face (face/, Rust)
+
+When `desktop/starfall-face.exe` exists (setup.ps1 builds it if Rust is installed), [Starfall.cmd](../Starfall.cmd)
+starts it instead of the Python app. The face draws everything on screen and starts the brain, which is the same
+Python app in face mode (`starfall.py --face`). Without the exe, the app draws its own star with Tk and Pillow, as
+in section 8.
+
+```mermaid
+flowchart LR
+  FACE["starfall-face.exe (Rust)<br/>button, star, note, card, glow,<br/>hotkeys, Esc twice"]
+  BRAIN["starfall.py --face (.venv)<br/>sessions, understanding, plans"]
+  HEAR["hearing.py"]
+  CHAT["chat worker"]
+  DESK["desktop worker"]
+  FACE <-->|JSON lines| BRAIN
+  BRAIN <--> HEAR
+  BRAIN <--> CHAT
+  BRAIN <--> DESK
+```
+
+| Part | File | What it does |
+|---|---|---|
+| Entry, modes | [main.rs](../face/src/main.rs) | single instance (`Local\StarfallFace`; a second launch touches `state/starfall-open.request`), DPI awareness, starts the brain; `--pipe` and `--render <folder>` |
+| Loop and state | [app.rs](../face/src/app.rs) | messages from the brain, mouse input, hotkeys and Esc twice, star motion, note fading, approval deadline, glow animation; one frame per screen refresh (`DwmFlush`) while anything moves, otherwise it waits on input (30 ms) |
+| Artwork | [art.rs](../face/src/art.rs) | tiny-skia port of `layered.py` and `hud.py`: the button, the four states and their label, the note, the card, the edge glow |
+| Text | [text.rs](../face/src/text.rs) | Segoe UI from `C:\Windows\Fonts` via fontdue; wrapping, drawing |
+| Windows | [win.rs](../face/src/win.rs) | layered windows (per-pixel alpha, `WS_EX_NOACTIVATE`, click-through except the button and card, `WDA_EXCLUDEFROMCAPTURE` unless `STARFALL_CAPTURE_OVERLAY=1`) |
+| Brain link | [brain.rs](../face/src/brain.rs) | starts `.venv\Scripts\python.exe -B desktop\starfall.py --face` (`STARFALL_PYTHON`, `STARFALL_ROOT` override), reads its lines on a thread and wakes the loop |
+| Brain side | [face_link.py](../desktop/face_link.py) | `FaceLink` (the real stdout is kept for the protocol; `print` goes to stderr), `RemoteHud` and `RemoteGlow` with the interfaces of `hud.Hud` and `glow.ControlGlow` |
+
+Brain to face (`t`):
+
+| `t` | Fields | Effect |
+|---|---|---|
+| `button` | `state`: idle, listening, working | the button's ring |
+| `open` / `close` | `from_button` | show the star (flying out of the button) / hide star, note and card |
+| `state` | `state`: ready, listening, hearing, thinking, working, idle; `step` ("2/4" or null) | the star's look and label |
+| `level` | `level` 0..100 | how loud you are (Hearing rings) |
+| `busy` | `busy` | when false the star returns home after 2.5 s and the note may fade |
+| `note` / `note_hide` | `text`, `seconds`, `error`, `hold` | the note beside the star; it fades after `seconds` unless busy |
+| `ask` / `ask_close` | `id`, `title`, `summary`, `reason`, `voice`, `timeout_s` | the approval card; unanswered by the deadline it answers no |
+| `near` | `x`, `y` (screen pixels) | rest the star beside where Starfall acts |
+| `glow` | `on` | bloom then steady, or fade out |
+| `probe` | | the face replies `face_status` (open, state, step, note, ask, glow, star, fps) |
+| `quit` | | the face exits |
+
+Face to brain (`type`): `face_ready`; `toggle` (button click or a hotkey); `emergency_stop` (Esc twice);
+`face_answer` (`id`, `value`: Allow / Cancel, or false at the deadline); `face_menu` (`item`: settings, quit). When
+the face closes, the brain's stdin ends and it quits; when the brain exits, the face exits.
+
+Build and checks: `cargo build --release` and `cargo test --release` in `face/` (the GNU toolchain is pinned in
+`face/rust-toolchain.toml`; its bundled `dlltool` is not needed because windows-sys 0.59 ships import libraries),
+then `tests/check_face.py` (the brain against a fake face, the real face against a scripted brain, and the pipes).
+
 ## Other settings and environment variables
 
 | Name | Effect | Where |

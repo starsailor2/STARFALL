@@ -5,6 +5,7 @@ Starfall in one command (PowerShell):
 
 Gets Starfall into %USERPROFILE%\Starfall (with git if you have it, else as a zip) and runs setup.ps1 there.
 Another folder: set $env:STARFALL_DIR first. A ChatGPT plan through the Codex CLI: set $env:STARFALL_CODEX = '1'.
+The native face (installs Rust for your user): set $env:STARFALL_RUST = '1'.
 Run it again to update; finished setup parts are skipped. Nothing is installed system-wide.
 #>
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 
 $setup = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Dir 'setup.ps1'))
 if ($env:STARFALL_CODEX -eq '1') { $setup += '-Codex' }
+if ($env:STARFALL_RUST -eq '1') { $setup += '-Rust' }
 & powershell @setup
 if ($LASTEXITCODE) { throw 'setup.ps1 stopped; read the message above, fix it and run this again.' }
 Write-Host "`n  Start Starfall: $Dir\Starfall.cmd`n" -ForegroundColor Green
