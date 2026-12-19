@@ -802,9 +802,9 @@ async def run_task(req, *, capture=None, inbox=INBOX, emit=emit, browser=None):
 async def warm_desktop(provider):
     try:
         adapter=get_provider(provider,configuration({'provider':provider}))
-        if isinstance(adapter,chatgpt.ChatGPTProvider):
-            await adapter.warm()
-            emit('desktop_warm',provider=provider)
+        from providers import open_connection
+        await open_connection(adapter)  # Codex app-server, or the API's HTTPS connection
+        emit('desktop_warm',provider=provider)
     except Exception as exc:
         emit('desktop_warm_error',message=str(exc))
 

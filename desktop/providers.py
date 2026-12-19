@@ -193,3 +193,69 @@ def install():
         return payload
     anthropic.build_payload=build_payload
     anthropic._starfall_tuned=True
+    pool_connections()
+
+
+KEEPALIVE_S=60   # a voice request rarely comes within httpx's default 5 s of the last one
+
+
+def pool_connections():
+    """Model calls reuse warm HTTPS connections instead of a new TCP + TLS handshake each time (0.2-0.4 s).
+
+    The engine's pool (freefall.providers._http) closes idle connections after httpx's default 5 s, and the
+    OpenAI Responses provider opened a new client for every call. Both now share one pool per base URL whose
+    connections stay open for KEEPALIVE_S; open_connection() fills it ahead of a call."""
+    import contextlib
+    import contextvars
+    import httpx
+    from freefall.providers import _http,openai_responses
+    if getattr(_http,'_starfall_pooled',False):return
+    limits=httpx.Limits(max_keepalive_connections=8,keepalive_expiry=KEEPALIVE_S)
+    class KeepAlive(httpx.AsyncClient):
+        def __init__(self,*args,**kwargs):
+            kwargs.setdefault('limits',limits)
+            super().__init__(*args,**kwargs)
+        @contextlib.asynccontextmanager
+        async def stream(self,*args,**kwargs):
+            # Providers stop reading at their last event; the end of the response (a few bytes) is still unread,
+            # and httpx then closes the connection instead of keeping it. Read that end so it is kept. Only on a
+            # normal finish: an error or a stop closes the connection as before.
+            async with super().stream(*args,**kwargs) as response:
+                yield response
+                if not response.is_closed:
+                    async def rest():
+                        async for _ in response.stream:pass
+                    try:await asyncio.wait_for(rest(),.25)
+                    except Exception:pass
+    class PoolHttpx:  # httpx as the engine's pool sees it: the same, with long keep-alive
+        AsyncClient=KeepAlive
+        def __getattr__(self,name):return getattr(httpx,name)
+    _http.httpx=PoolHttpx()
+    base=contextvars.ContextVar('starfall_openai_base',default='https://api.openai.com/v1')
+    class Borrowed:  # "async with httpx.AsyncClient()" in the provider borrows the pooled client, never closes it
+        async def __aenter__(self):return _http.client(base.get())
+        async def __aexit__(self,*exc):return False
+    class OpenAIHttpx:
+        def __getattr__(self,name):return getattr(httpx,name)
+        @staticmethod
+        def AsyncClient(*args,**kwargs):return Borrowed()
+    openai_responses.httpx=OpenAIHttpx()
+    original=openai_responses.OpenAIResponses.stream
+    async def stream(self,*args,**kwargs):
+        base.set(self.base_url)
+        async for chunk in original(self,*args,**kwargs):yield chunk
+    openai_responses.OpenAIResponses.stream=stream
+    _http._starfall_pooled=True
+
+
+async def open_connection(adapter):
+    """Open the connection a model call is about to use (sent while you are still talking), so the call
+    starts on a warm connection. Sends no key and no data: a HEAD request to the provider's base URL."""
+    from freefall.providers import _http,chatgpt
+    if isinstance(adapter,chatgpt.ChatGPTProvider):
+        await adapter.warm();return
+    url=str(getattr(adapter,'base_url','') or '')
+    if not url.startswith('https://'):return
+    for key in dict.fromkeys((url,_http._origin(url))):
+        try:await _http.client(key).head(url,timeout=5)
+        except Exception:pass

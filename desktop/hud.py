@@ -1,10 +1,12 @@
 """Starfall's presence on screen during a session: one small floating star and, beside it, a short note.
 
-The star pulses while listening, turns while thinking and glows warmer while working. The note shows what was
-heard, the current step and short answers, then fades. Both are click-through (every click reaches what is behind
-them), never take focus, and never appear in the screenshots Starfall sends. The star rests near the top right,
-moves near where Starfall is working without covering it, and slides away when your pointer comes close.
-Only an approval (Allow / Cancel) is clickable, and only while it asks.
+The star shows its state, and says it in a label under it: Listening (a slow warm breath), Hearing you (rings
+that grow with your voice), Thinking (cool blue, turning, dots circling) and Working (deep orange, a spinning arc;
+"Working · 2/4" during a step plan). The note shows what was heard, the current step and short answers, then
+fades. Both are click-through (every click reaches what is behind them), never take focus, and never appear in
+the screenshots Starfall sends. The star flies in from the button, rests near the top right and moves near where
+Starfall is working without covering it; it does not react to your pointer. Only an approval (Allow / Cancel) is
+clickable, and only while it asks.
 """
 import ctypes
 from ctypes import wintypes
@@ -52,10 +54,6 @@ def exclude_from_capture(window):
     except (OSError, AttributeError):return False
 
 
-def cursor():
-    point = wintypes.POINT(); _u.GetCursorPos(ctypes.byref(point)); return point.x, point.y
-
-
 def rounded_corners(window, border=None):
     """Windows 11 rounds the panel's corners itself (smooth), and can colour its 1 px border."""
     hwnd = hwnd_of(window)
@@ -98,7 +96,8 @@ def plain(text):
 class Hud:
     NOTE_W = 340   # the note's width
     CARD_W = 400   # the approval card's width
-    FRAMES = 8
+    FRAMES = 12
+    FRAME_CACHE = 240   # drawn star frames kept (each a small GDI bitmap); the oldest go first
 
     def __init__(self, root, callbacks=None):
         self.root = root; self.is_open = False
@@ -110,11 +109,12 @@ class Hud:
         self.timer = None; self.phase = 0
         # the star
         self.star = layered.LayeredWindow(root, click_through=True)
-        self.frames = None
-        size = 58  # the companion artwork's window size
+        self.frames = {}
+        self.step = None   # "2/4" while a step plan runs: shown in the label
+        size = layered.STAR_BOX  # the star's square; its label hangs below it
         self.size = size
-        self.home = (self.screen_w - size - 40, int(self.screen_h * .16))
-        self.pos = list(self.home); self.goal = list(self.home); self.move_from = None
+        self.home = (self.screen_w - size - 70, int(self.screen_h * .16))
+        self.pos = list(self.home); self.goal = list(self.home); self.move_from = None; self.move_s = .35
         self.work_until = 0
         # the note beside it (click-through)
         self.note = panel(root)
@@ -129,12 +129,10 @@ class Hud:
         self.styled = False
 
     # ---- lifecycle ------------------------------------------------------------------------------
-    def open(self):
+    def open(self, start=None):
+        """Show the star. start: where it flies in from (the button you clicked), else it appears at home."""
         if self.is_open:return
         self.is_open = True
-        if self.frames is None:
-            self.frames = {state: [layered.Frame(layered.companion(state, i, self.FRAMES)) for i in range(self.FRAMES)]
-                           for state in ('listening', 'thinking', 'acting', 'idle')}
         if not self.styled:
             for window, through in ((self.note, True), (self.card, False)):
                 window.geometry('+-4000+-4000'); window.deiconify()
@@ -142,7 +140,10 @@ class Hud:
                 window.withdraw()
             self.set_note_alpha(.96)  # a layered window needs its opacity set to show
             self.styled = True
-        self.pos = list(self.home); self.goal = list(self.home)
+        self.goal = list(self.home)
+        self.pos = [int(v) for v in start] if start else list(self.home)
+        self.move_from = (tuple(self.pos), time.monotonic()) if start else None
+        self.move_s = .6
         self.show_star()
         if self.timer is None:self.tick()
 
@@ -153,7 +154,9 @@ class Hud:
         self.approval = None; self.note_text = ''; self.caption_text = ''
 
     # ---- state ---------------------------------------------------------------------------------
-    def set_state(self, state):self.state = state
+    def set_state(self, state):self.state = 'working' if state == 'acting' else state
+
+    def set_step(self, step):self.step = step
 
     def set_level(self, level):self.level = max(0, min(100, level))
 
@@ -275,23 +278,15 @@ class Hud:
 
     def glide(self, x, y):
         if [int(x), int(y)] == [int(v) for v in self.goal]:return
-        self.move_from = (tuple(self.pos), time.monotonic())
+        self.move_from = (tuple(self.pos), time.monotonic()); self.move_s = .35
         self.goal = [int(x), int(y)]
-
-    def covers(self, px, py, pad=28):
-        """Is this point under the star or its note (or near them)?"""
-        x, y = self.pos
-        if x - pad <= px <= x + self.size + pad and y - pad <= py <= y + self.size + pad:return True
-        if self.note.state() == 'normal':
-            nx, ny, nw, nh = self.note.winfo_x(), self.note.winfo_y(), self.note.winfo_width(), self.note.winfo_height()
-            if nx - pad <= px <= nx + nw + pad and ny - pad <= py <= ny + nh + pad:return True
-        return False
 
     def beside(self, width, height):
         """Where a panel goes next to the star: to its left if there is room, else to its right; kept on screen."""
         x, y = self.pos
-        left = x - width - 6
-        px = left if left >= 8 else x + self.size + 6
+        clear = 34  # the state label under the star is wider than the star
+        left = x - width - 6 - clear
+        px = left if left >= 8 else x + self.size + 6 + clear
         py = min(max(8, y + 4), self.screen_h - height - 56)
         return int(px), int(py)
 
@@ -305,29 +300,29 @@ class Hud:
         if self.note.state() == 'withdrawn':self.note.deiconify()
 
     def show_star(self):
-        state = self.state if self.state in ('listening', 'thinking', 'acting') else 'idle'
+        state = self.state if self.state in layered.STATES else 'idle'
         if self.muted:state = 'idle'
-        frame = self.frames[state][self.phase % self.FRAMES]
-        self.star.show(frame, self.pos[0], self.pos[1])
+        level = min(3, self.level * 4 // 100) * 33 if state == 'hearing' else 0   # 4 loudness steps
+        label = f"{layered.STATES[state][1]} · {self.step}" if state in ('thinking', 'working') and self.step else None
+        key = (state, self.phase % self.FRAMES, level, label)
+        frame = self.frames.get(key)
+        if frame is None:
+            frame = self.frames[key] = layered.Frame(layered.presence(state, key[1], self.FRAMES, level, label))
+            while len(self.frames) > self.FRAME_CACHE:self.frames.pop(next(iter(self.frames))).close()
+        self.star.show(frame, self.pos[0] - layered.STAR_X, self.pos[1])
 
     # ---- one loop for movement, animation and fading -------------------------------------------
     def tick(self):
         if not self.is_open:self.timer = None; return
         now = time.monotonic()
         self.phase += 1
-        # your pointer comes close: slide out of its way, up or down
-        px, py = cursor()
-        if self.covers(px, py) and not self.approval:
-            down = self.pos[1] + 150 <= self.screen_h - self.size - 60
-            self.glide(self.pos[0], self.pos[1] + 150 if down else max(8, self.pos[1] - 150))
-            self.home = tuple(self.goal) if not self.busy else self.home
         # back home after the work is done
         if not self.busy and self.work_until and now > self.work_until:
             self.work_until = 0; self.glide(*self.home)
         # movement: a quick eased glide
         if self.move_from:
             (sx, sy), started = self.move_from
-            k = min(1.0, (now - started) / .35); e = k * k * (3 - 2 * k)
+            k = min(1.0, (now - started) / self.move_s); e = k * k * (3 - 2 * k)
             self.pos = [round(sx + (self.goal[0] - sx) * e), round(sy + (self.goal[1] - sy) * e)]
             if k >= 1:self.move_from = None
             if self.note_text:self.place()
@@ -342,4 +337,4 @@ class Hud:
             else:self.set_note_alpha(max(.05, .96 * left / .6))
         if self.approval and now > self.approval['deadline']:self.answer_approval(False)
         moving = self.move_from is not None
-        self.timer = self.root.after(16 if moving else 70, self.tick)
+        self.timer = self.root.after(16 if moving else 50, self.tick)

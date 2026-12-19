@@ -109,7 +109,7 @@ class Starfall:
         self.overlay_canvas.pack(fill='both', expand=True)
         self.overlay.withdraw()
         # Starfall's own windows never appear in the screenshots it sends.
-        for window in (self.root, self.overlay, self.glow.window):
+        for window in (self.root, self.overlay):
             exclude_from_capture(window)
         try:self.open_request_mtime = OPEN_REQUEST.stat().st_mtime_ns  # an old request is not a click
         except OSError:self.open_request_mtime = 0
@@ -209,12 +209,13 @@ class Starfall:
         """One permission the very first time, then it just listens and works."""
         if self.session:return
         self.session = True
-        self.hud.open(); self.hud.caption('')
+        self.ready_until = time.monotonic() + .8   # "Getting ready" while the screen edges light up
+        self.hud.set_state('ready')
+        self.hud.open(start=self.button_centre()); self.hud.caption('')
         self.set_star('listening')
         if self.settings.get('all_allowed'):
             self.begin_listening()
             return
-        self.hud.set_state('idle')
         def answer(allowed):
             if not self.session:return
             if not allowed:self.end_session('permission declined');return
@@ -227,12 +228,38 @@ class Starfall:
 
     def begin_listening(self):
         if not self.session:return
-        self.grant_takeover()
+        self.ready_until = max(getattr(self, 'ready_until', 0), time.monotonic() + .8)
+        self.grant_takeover()   # the screen edges light up
         self.start_speech()
-        self.hud.set_state('listening')
+        if self.hearing_ready:self.show_listening()
         self.hud.caption('Listening… just talk' if self.hearing_ready else 'Getting ready to hear you…')
         self.slog('session_started', microphone=self.settings.get('input_device_name') or default_input_name(),
                   fast=self.fast_model())
+
+    def button_centre(self):
+        """Where the floating star starts when it flies out of the button."""
+        frame = self.star_frames['idle', False]
+        return (self.star_xy[0] + frame.width / 2 - self.hud.size / 2, self.star_xy[1] + frame.height / 2 - self.hud.size / 2)
+
+    def show_listening(self):
+        """Listening, once the start-up glow has had its moment."""
+        wait = getattr(self, 'ready_until', 0) - time.monotonic()
+        if wait > 0:self.root.after(int(wait * 1000) + 10, self.show_listening); return
+        if self.session and not self.busy and self.hud.state in ('ready', 'idle'):self.hud.set_state('listening')
+
+    def settle(self):
+        """Back to Listening when what you said led to nothing to do: chatter, not your voice, a filler."""
+        if self.session and not self.busy and not self.pending_intent and not self.utterances \
+                and self.hud.state in ('thinking', 'hearing'):
+            self.hud.set_state('listening')
+
+    def warm_models(self):
+        """You started talking: open the connections the next model calls will use while you speak."""
+        now = time.monotonic()
+        if now - getattr(self, 'warmed_at', 0) < 20:return
+        self.warmed_at = now
+        if self.chat_worker:self.chat_send({'type': 'warm', 'provider': self.fast_model()})
+        if self.desktop_worker:self.desktop_send({'type': 'warm', 'provider': self.chain()[0]})
 
     def end_session(self, reason='closed'):
         if not self.session:return
@@ -328,6 +355,7 @@ class Starfall:
             if chat_command(text) == 'ask_screen' and confidence >= .5:
                 self.session_submit('What is on my screen? Answer briefly.', when=self.timing(text)); continue
             self.understand(text, confidence, grammar)
+        self.settle()
 
     @staticmethod
     def timing(text):
@@ -467,6 +495,7 @@ class Starfall:
         self.runs[rid] = {'mode': mode, 'text': '', 'request': text}
         self.card_run = None
         self.hud.set_busy(True); self.hud.set_state('thinking'); self.set_star('working')
+        self.hud.set_step(f"{self.plan['index'] + 1}/{len(self.plan['steps'])}" if self.plan else None)
         self.slog('task', mode=mode, depth=self.task_depth, model=chain[0], text=text,
                   plan_step=f"{self.plan['index'] + 1}/{len(self.plan['steps'])}" if self.plan else None)
         if self.plan:self.hud.caption(f"Step {self.plan['index'] + 1}/{len(self.plan['steps'])} · {text}")
@@ -504,7 +533,8 @@ class Starfall:
         self.hud.set_busy(False)
         if not self.session:return
         self.set_star('listening')
-        self.hud.set_state('listening')
+        self.hud.set_step(None)
+        self.hud.set_state('thinking')   # until we know nothing else follows
         if self.pending:
             (text, kind, depth, steps), self.pending = self.pending, None
             self.root.after(60, lambda: self.session_submit(text, kind, depth, steps=steps))
@@ -525,6 +555,7 @@ class Starfall:
             # A step failed or asked you something: the rest waits for you instead of running blind.
             self.hud.caption(f"Stopped at step {plan['index'] + 1}/{len(plan['steps'])}: {plan['steps'][plan['index']]}"[:110])
         self.plan = None
+        self.hud.set_state('listening')
         if self.queue:
             text, kind, depth, steps = self.queue.pop(0)
             self.root.after(60, lambda: self.session_submit(text, kind, depth, steps=steps))
@@ -584,7 +615,7 @@ class Starfall:
             hud.card_done(text, 'answer' if state in ('done', 'unverified', 'asked') else 'error')
             if state == 'asked':hud.caption('Waiting for your answer: ' + summary[:80])
             if record['mode'] == 'chat':self.finish_task(rid)
-            else:hud.set_busy(False); hud.set_state('listening'); self.set_star('listening')
+            else:hud.set_busy(False)
         elif kind == 'exited':self.finish_task(rid)
 
     def ask_approval(self, event):
@@ -724,18 +755,32 @@ class Starfall:
                       busy=self.busy)
             if self.session and self.speech:self.on_words(event.get('text', ''), event.get('confidence', .95), 'neural')
         elif kind == 'speaking':
-            if event.get('on') and self.session and not self.busy:self.hud.set_state('listening'); self.hud.caption('…')
+            if not self.session:pass
+            elif event.get('on'):  # you started talking
+                self.warm_models()
+                if not self.hud.approval:
+                    if self.hud.state != 'hearing':self.state_before_hearing = self.hud.state
+                    self.hud.set_state('hearing')
+                if not self.busy:self.hud.caption('…')
+            elif self.hud.state == 'hearing':  # you stopped: the words are on their way
+                if self.busy:self.hud.set_state(getattr(self, 'state_before_hearing', 'working'))
+                else:self.hud.set_state('thinking'); self.root.after(4000, self.settle)
         elif kind == 'listening':
             self.slog('listening', device=event.get('device'), switched=event.get('switched'))
             if event.get('switched') and self.session:self.hud.caption(f"Listening on {event.get('device')}")
             if not self.busy and self.session:
-                self.hud.set_state('listening')
+                self.show_listening()
                 if self.hud.caption_text.startswith('Getting ready'):self.hud.caption('Listening… just talk')
         elif kind == 'audio_level':self.hud.set_level(event.get('level', 0))
         elif kind == 'ready':
             self.hearing_ready = True
+            if self.session:
+                self.show_listening()
+                if self.hud.caption_text.startswith('Getting ready'):self.hud.caption('Listening… just talk')
             self.slog('hearing_ready', ms=event.get('ms'), voiceprint=event.get('voiceprint'))
-        elif kind == 'ignored':self.slog('ignored', why=event.get('why'), score=event.get('score'), seconds=event.get('seconds'))
+        elif kind == 'ignored':
+            self.slog('ignored', why=event.get('why'), score=event.get('score'), seconds=event.get('seconds'))
+            self.settle()
         elif kind == 'error':
             self.slog('hearing_error', message=event.get('message'))
             if self.session:self.hud.caption(str(event.get('message', 'Hearing problem'))[:90])
@@ -755,7 +800,10 @@ class Starfall:
                 self.events.put({'type': 'result', '_run_id': rid, 'status': 'error', 'summary': 'The desktop worker stopped.'})
                 self.events.put({'type': 'exited', '_run_id': rid})
         elif kind == 'log' and event.get('_run_id') == self.run_id:
-            self.slog('worker', message=str(event.get('message', ''))[:300])
+            message = str(event.get('message', ''))
+            self.slog('worker', message=message[:300])
+            if message.startswith('turn ') and not self.hud.approval and self.hud.state != 'hearing':
+                self.hud.set_state('thinking')   # the model is looking at the new screen
         elif kind in ('status', 'command', 'target', 'drawing', 'confirm', 'confirm_closed', 'chat_partial',
                       'chat_delta', 'say', 'result', 'exited'):
             self.task_event(event, kind)

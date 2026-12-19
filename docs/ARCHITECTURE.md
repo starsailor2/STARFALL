@@ -359,7 +359,7 @@ screen capture.
 | Window | Created | Clicks | Capture exclusion |
 |---|---|---|---|
 | Launcher star (bottom right) | `LayeredWindow(root)` [starfall.py:151](../desktop/starfall.py#L151) | Clickable: click, drag, right-click menu | [layered.py:87](../desktop/layered.py#L87) |
-| HUD star (floating) | `LayeredWindow(root, click_through=True)` [hud.py:112](../desktop/hud.py#L112) | Click-through; slides away from the pointer ([hud.py:320](../desktop/hud.py#L320)) | [layered.py:87](../desktop/layered.py#L87) |
+| HUD star (floating) | `LayeredWindow(root, click_through=True)` [hud.py:112](../desktop/hud.py#L112) | Click-through; ignores the pointer; draws its state and label with `layered.presence` | [layered.py:87](../desktop/layered.py#L87) |
 | HUD note | [hud.py:120](../desktop/hud.py#L120), styled at [hud.py:141](../desktop/hud.py#L141) | Click-through | `style` → [hud.py:44](../desktop/hud.py#L44) |
 | Approval card | [hud.py:126](../desktop/hud.py#L126) | The only clickable panel, only while it asks | `style` → [hud.py:44](../desktop/hud.py#L44) |
 | Control glow (screen border) | [glow.py:25](../desktop/glow.py#L25) | Click-through | `style` |

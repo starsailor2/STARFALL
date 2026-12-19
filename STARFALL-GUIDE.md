@@ -2,8 +2,17 @@
 
 ## Every day
 1. Start **`Starfall.cmd`**. A star sits at the bottom right of the screen.
-2. Click the star (or press **Ctrl + Space**). A small floating star appears near the top right: it pulses while
-   listening, turns while thinking and glows warmer while working. The logo's ring lights up.
+2. Click the star (or press **Ctrl + Space**). The screen's edges light up with a warm glow and a small star flies out
+   to the top right ("Getting ready"). The glow settles to a soft edge that stays while Starfall has your mouse and
+   keyboard. The floating star always says what it is doing, in a label under it:
+
+   | State | Looks like | When |
+   |---|---|---|
+   | **Listening** | warm, slowly breathing | waiting for you to talk |
+   | **Hearing you** | rings that grow with your voice | while you speak |
+   | **Thinking** | cool blue, turning, dots circling | the moment you stop, while it understands, and while the model looks at the screen |
+   | **Working · 2/4** | deep orange, a spinning arc | acting on screen; the step of a plan is in the label |
+
 3. The very first time only: click **Allow** (microphone, screen, mouse and keyboard). It never asks again.
 4. Just talk: "open YouTube", "close the LinkedIn tab", "search for MrBeast on YouTube and open his channel",
    "what's the capital of Japan". A note beside the floating star shows what it heard, each step and short answers.

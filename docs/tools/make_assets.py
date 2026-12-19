@@ -6,7 +6,7 @@ Inputs: docs/assets/screens/base/*.png (real final screens of tests/live_task.py
 redact_screens.py) and the timings, steps and click points of the 5-step run in its session log (copied below).
 Starfall's star, note, cards and "in control" border are excluded from screen capture on purpose
 (hud.exclude_from_capture), so a screenshot never shows them; here they are drawn back with the same code
-(layered.companion, hud.chip_image, hud's colours and sizes) where hud.py would place them. The mouse pointer
+(layered.presence, hud.chip_image, hud's colours and sizes) where hud.py would place them. The mouse pointer
 (the real one, which Starfall moves) is not in screenshots either and is drawn at the click points from the log.
 Needs ffmpeg on PATH for the narrated replay video (demo.mp4).
 """
@@ -137,8 +137,10 @@ def cursor_image():
 
 _companions = {}
 def companion(state, phase):
-    key = (state, phase % 8)
-    if key not in _companions:_companions[key] = layered.companion(state, phase % 8, 8)
+    """The floating star with its state label (layered.presence), as hud.Hud.show_star draws it."""
+    state = {'acting': 'working', 'idle': 'ready'}.get(state, state)
+    key = (state, phase % 12)
+    if key not in _companions:_companions[key] = layered.presence(state, phase % 12, 12, 66 if state == 'hearing' else 0)
     return _companions[key]
 
 
@@ -157,7 +159,7 @@ def compose(screen, *, star=None, state='acting', phase=0, note=None, note_fg=TE
     at = star or HOME
     if pointer:
         image.alpha_composite(cursor_image(), (int(pointer[0]) - 2, int(pointer[1]) - 2))
-    image.alpha_composite(companion(state, phase), tuple(int(v) for v in at))
+    image.alpha_composite(companion(state, phase), (int(at[0]) - layered.STAR_X, int(at[1])))
     for panel in ((card_image(*card) if card else None), (note_image(note, note_fg) if note else None)):
         if panel:image.alpha_composite(panel, beside(at, panel.width, panel.height))
     return image
@@ -218,10 +220,10 @@ def star_states():
     frames = []
     labels_button = [('idle', 'Ready', 'click or Ctrl+Space'), ('listening', 'Session on', 'warm ring'),
                      ('working', 'Working', 'full ring')]
-    labels_comp = [('listening', 'Listening', 'soft pulse'), ('thinking', 'Thinking', 'it turns'),
-                   ('acting', 'Acting', 'warmer, beside the work'), ('idle', 'Paused', 'dim')]
+    labels_comp = [('listening', 'slow warm breath', 0, None), ('hearing', 'rings follow your voice', 70, None),
+                   ('thinking', 'cool blue, dots circle', 0, None), ('working', 'spinning arc, the step', 0, 'Working · 2/4')]
     buttons = [layered.star(s, size=96) for s, _, _ in labels_button]
-    for phase in range(16):
+    for phase in range(12):
         image = Image.new('RGBA', (W, H), rgb(BG) + (255,))
         draw = ImageDraw.Draw(image)
         draw.text((40, 28), 'THE BUTTON', font=SEMI(17), fill=rgb(DIM))
@@ -231,12 +233,12 @@ def star_states():
             image.alpha_composite(art, (cx - art.width // 2, 64))
             draw.text((cx, 186), name, font=SEMI(19), fill=rgb(TEXT), anchor='mm')
             draw.text((cx, 208), hint, font=UI(15), fill=rgb(MUTED), anchor='mm')
-        for i, (state, name, hint) in enumerate(labels_comp):
+        for i, (state, hint, level, label) in enumerate(labels_comp):
             cx = 140 + i * 230
-            art = layered.companion(state, phase % 8, 8, size=70)
-            image.alpha_composite(art, (cx - art.width // 2, 352 - art.height // 2))
-            draw.text((cx, 418), name, font=SEMI(19), fill=rgb(TEXT), anchor='mm')
-            draw.text((cx, 440), hint, font=UI(15), fill=rgb(MUTED), anchor='mm')
+            art = layered.presence(state, phase, 12, level, label)
+            art = art.resize((art.width * 3 // 2, art.height * 3 // 2), Image.LANCZOS)
+            image.alpha_composite(art, (cx - art.width // 2, 292))
+            draw.text((cx, 448), hint, font=UI(15), fill=rgb(MUTED), anchor='mm')
         draw.line((900, 40, 900, H - 40), fill=rgb(BORDER), width=1)
         draw.text((940, 64), 'Click-through', font=SEMI(19), fill=rgb(TEXT))
         draw.text((940, 92), 'every click reaches the app\nbehind it', font=UI(16), fill=rgb(MUTED), spacing=4)
@@ -245,8 +247,8 @@ def star_states():
         draw.text((940, 236), 'Not in screenshots', font=SEMI(19), fill=rgb(TEXT))
         draw.text((940, 264), 'Windows leaves it out of every\ncapture, so the model never\nsees or clicks it',
                   font=UI(16), fill=rgb(MUTED), spacing=4)
-        draw.text((940, 372), 'Moves away', font=SEMI(19), fill=rgb(TEXT))
-        draw.text((940, 400), 'from your pointer and the work', font=UI(16), fill=rgb(MUTED))
+        draw.text((940, 372), 'Says its state', font=SEMI(19), fill=rgb(TEXT))
+        draw.text((940, 400), 'in words, under the star', font=UI(16), fill=rgb(MUTED))
         frames.append(image.convert('RGB'))
     frames[0].save(ASSETS / 'star-states.gif', save_all=True, append_images=frames[1:], duration=90, loop=0,
                    optimize=True)

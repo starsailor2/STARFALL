@@ -56,10 +56,26 @@ with tempfile.TemporaryDirectory(prefix='starfall-check-', dir=ROOT / 'state') a
         check('first_click_asks_once', ui.session and ui.hud.approval is not None and not ui.speech and not heard)
         ui.hud.answer_approval(True); ui.root.update(); shot('2-listening')
         check('allow_starts_everything', heard and heard[-1]['type'] == 'listen' and ui.speech and ui.takeover and ui.settings['all_allowed'], heard)
+        # 1a. the star says what it is doing: getting ready while the edges light up, then listening, hearing, thinking
+        check('start_glow_and_getting_ready', ui.hud.state == 'ready' and ui.glow.timer is not None, (ui.hud.state, ui.glow.alpha))
+        ui.handle({'type': 'ready', 'ms': 1, 'voiceprint': False})
+        pump(ui, lambda: ui.hud.state == 'listening' and ui.glow.timer is None, 3); shot('2b-listening')
+        check('then_listening_with_steady_glow', ui.hud.state == 'listening' and 0 < ui.glow.alpha < 255, (ui.hud.state, ui.glow.alpha))
+        ui.handle({'type': 'speaking', 'on': True}); ui.handle({'type': 'audio_level', 'level': 80}); pump(ui, lambda: False, .25)
+        shot('2c-hearing')
+        check('hearing_while_you_talk', ui.hud.state == 'hearing', ui.hud.state)
+        ui.handle({'type': 'speaking', 'on': False}); pump(ui, lambda: False, .15); shot('2d-thinking')
+        check('thinking_as_soon_as_you_stop', ui.hud.state == 'thinking', ui.hud.state)
+        ui.handle({'type': 'ignored', 'why': 'not your voice', 'score': .1, 'seconds': 1})
+        check('back_to_listening_when_nothing_follows', ui.hud.state == 'listening', ui.hud.state)
+        check('star_ignores_your_pointer', not hasattr(ui.hud, 'covers'))
         # 1b. what the local hearing worker hears goes straight to understanding
         ui.handle({'type': 'transcript', 'text': 'Starfall, open YouTube.', 'confidence': .95})
         run = desktop[-1] if desktop else {}
         check('heard_words_start_tasks', run.get('text') == 'open YouTube.' or run.get('text') == 'open YouTube', run)
+        check('task_starts_thinking', ui.hud.state == 'thinking', ui.hud.state)
+        ui.handle({'type': 'command', '_run_id': ui.run_id, 'line': 'open "youtube"'}); pump(ui, lambda: False, .15); shot('2e-working')
+        check('acting_shows_working', ui.hud.state == 'working', ui.hud.state)
         ui.handle({'type': 'exited', '_run_id': ui.run_id}); ui.root.update()
         # 2. tasks start at once; fast -> API, deep -> Codex, each the other's fallback
         ui.understand('open YouTube', .95, 'neural')
@@ -119,6 +135,7 @@ with tempfile.TemporaryDirectory(prefix='starfall-check-', dir=ROOT / 'state') a
         first = desktop[-1]
         check('plan_step_1', first.get('text') == 'Open YouTube' and first.get('step') == 1 and first.get('steps') == steps
               and 'Step 1/3' in ui.hud.caption_text, (first, ui.hud.caption_text))
+        check('step_shown_under_the_star', ui.hud.step == '1/3', ui.hud.step)
         ui.handle({'type': 'result', '_run_id': ui.run_id, 'status': 'done', 'summary': 'YouTube is open'})
         ui.handle({'type': 'exited', '_run_id': ui.run_id}); pump(ui, lambda: desktop[-1].get('step') == 2, 1)
         check('plan_step_2', desktop[-1].get('step') == 2 and 'search box' in desktop[-1].get('text', ''), desktop[-1])

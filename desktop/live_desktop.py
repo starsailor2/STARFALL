@@ -207,6 +207,9 @@ async def serve_desktop(source, run_task, emit, warm, close_clients):
                 capture.configure(message.get('screen') is True)
                 if warming is None or warming.done():
                     warming = asyncio.create_task(warm(message.get('provider', 'chatgpt:default')))
+            elif kind == 'warm':  # you started talking: open the connection the next step will use
+                if warming is None or warming.done():
+                    warming = asyncio.create_task(warm(message.get('provider', 'chatgpt:default')))
             elif kind == 'screen':
                 if message.get('enabled') is not True:
                     capture.configure(False)

@@ -89,6 +89,41 @@ class ClaudeTuning(unittest.TestCase):
         self.assertEqual(old['max_tokens'],1000);self.assertNotIn('output_config',old)
 
 
+class WarmConnections(unittest.TestCase):
+    def test_openai_calls_share_one_kept_alive_connection(self):
+        """Two OpenAI Responses calls, 6 s apart (past httpx's default 5 s keep-alive), use one TCP connection."""
+        import socket
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from freefall.providers.openai_responses import OpenAIResponses
+        from freefall.types import Message
+        connections=set()
+        class Server(BaseHTTPRequestHandler):
+            protocol_version='HTTP/1.1'
+            def log_message(self,*args):pass
+            def do_POST(self):
+                connections.add(self.client_address)
+                self.rfile.read(int(self.headers['content-length']))
+                body=('data: '+json.dumps({'type':'response.output_text.delta','delta':'ok'})+'\n\ndata: [DONE]\n\n').encode()
+                self.send_response(200);self.send_header('content-type','text/event-stream')
+                self.send_header('content-length',str(len(body)));self.end_headers();self.wfile.write(body)
+        server=ThreadingHTTPServer(('127.0.0.1',0),Server)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        models.install()
+        provider=OpenAIResponses(api_key='test',base_url=f'http://127.0.0.1:{server.server_address[1]}/v1')
+        async def twice():
+            first=await collect_with(provider)
+            await asyncio.sleep(6)
+            second=await collect_with(provider)
+            from freefall.providers._http import aclose_all
+            await aclose_all()
+            return first,second
+        async def collect_with(p):return ''.join([c async for c in p.stream([Message('user','hi')])])
+        try:self.assertEqual(asyncio.run(twice()),('ok','ok'))
+        finally:server.shutdown()
+        self.assertEqual(len(connections),1,connections)
+
+
 class ChatFallback(unittest.TestCase):
     def test_chat_answers_from_the_next_provider(self):
         from conversation import chat_turn

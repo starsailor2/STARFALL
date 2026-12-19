@@ -39,7 +39,7 @@ button and clicks it. Starfall types, and checks the screen before the next step
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/pointer.svg" width="40" align="left" alt="">&nbsp;<b>Acts like a person</b><br>&nbsp;It uses the keyboard when location doesn't matter (shortcuts, typing) and your real, visible pointer for anything on screen: buttons, results, a tab, a window's ×.</td>
-<td valign="top"><img src="docs/assets/icons/star.svg" width="40" align="left" alt="">&nbsp;<b>Stays out of the way</b><br>&nbsp;One small floating star and a short note. Clicks pass through both, they never take focus, and they move away from your pointer.</td>
+<td valign="top"><img src="docs/assets/icons/star.svg" width="40" align="left" alt="">&nbsp;<b>Stays out of the way</b><br>&nbsp;One small floating star and a short note. Clicks pass through both and they never take focus. The star says what it's doing: Listening, Hearing you, Thinking or Working.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/ask.svg" width="40" align="left" alt="">&nbsp;<b>Asks before risky actions</b><br>&nbsp;Sending, deleting, buying, posting and passwords get a card first. Answer it by voice ("yes" / "no") or with a click. Moving your mouse pauses Starfall; Esc twice stops it.</td>

@@ -87,14 +87,15 @@ class LayeredWindow:
             try:_u.SetWindowDisplayAffinity(self.hwnd, 0x11)  # never in Starfall's own screenshots
             except (OSError, AttributeError):pass
 
-    def show(self, frame, x, y):
+    def show(self, frame, x, y, alpha=255):
+        """Show `frame` at (x, y); alpha (0..255) fades the whole window without redrawing it."""
         if self.hwnd is None:self._prepare()
         elif self.window.state() == 'withdrawn':self.window.deiconify()
         self.frame, self.position = frame, (int(x), int(y))
         self.window.geometry(f'{frame.width}x{frame.height}+{int(x)}+{int(y)}')
         point, size, source = wintypes.POINT(int(x), int(y)), wintypes.SIZE(frame.width, frame.height), wintypes.POINT(0, 0)
         _u.UpdateLayeredWindow(self.hwnd, None, ctypes.byref(point), ctypes.byref(size), frame.dc,
-                               ctypes.byref(source), 0, ctypes.byref(Blend(0, 0, 255, 1)), 2)
+                               ctypes.byref(source), 0, ctypes.byref(Blend(0, 0, max(0, min(255, int(alpha))), 1)), 2)
 
     def move(self, x, y):
         if self.frame:self.show(self.frame, x, y)
@@ -179,3 +180,104 @@ def companion(state='listening', phase=0, frames=8, size=30):
     _sparkle(ImageDraw.Draw(image), c, c, S * .46, colour + (255,), 3.0, angle)
     _sparkle(ImageDraw.Draw(image), c, c, S * .22, core + (255,), 3.0, angle)
     return image.resize((W // SCALE, W // SCALE), Image.LANCZOS)
+
+
+# ---- presence: the floating star, in four clearly different states, with its state written under it -------
+STATES = {  # state: (colour, label)
+    'ready': ((244, 180, 126), 'Getting ready'),
+    'listening': ((244, 180, 126), 'Listening'),
+    'hearing': ((255, 214, 160), 'Hearing you'),
+    'thinking': ((150, 172, 255), 'Thinking'),
+    'working': ((240, 132, 72), 'Working'),
+    'idle': ((170, 150, 130), 'Paused'),
+}
+PRESENCE = (150, 96)    # the window: the star on top, its label below
+STAR_BOX = 58           # the star's square inside it (hud.Hud.size)
+STAR_X = (PRESENCE[0] - STAR_BOX) // 2
+LABEL_FONT = 'C:/Windows/Fonts/seguisb.ttf'
+
+
+def presence(state, phase, frames=12, level=0, label=None):
+    """One frame of the floating star. listening: a slow warm breath; hearing: rings that grow with your voice
+    (level 0..100); thinking: cool blue, turning, three dots circling; working: deep orange with a spinning arc.
+    The label (default: the state's name) sits in a pill under the star."""
+    colour, default = STATES.get(state, STATES['idle'])
+    image = Image.new('RGBA', PRESENCE, (0, 0, 0, 0))
+    image.alpha_composite(_presence_star(state, phase, frames, level, colour), (STAR_X, 0))
+    pill = _label(label or default, colour)
+    image.alpha_composite(pill, ((PRESENCE[0] - pill.width) // 2, STAR_BOX + 4))
+    return image
+
+
+def _presence_star(state, phase, frames, level, colour):
+    S, pad = 30 * SCALE, 14 * SCALE
+    W = S + 2 * pad
+    c = W / 2
+    t = (phase % frames) / frames
+    wave = (1 + math.sin(2 * math.pi * t)) / 2
+    voice = max(0.0, min(1.0, level / 100))
+    image = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    shadow = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).ellipse((c - S * .42, c - S * .38, c + S * .42, c + S * .46), fill=(0, 0, 0, 90))
+    image = Image.alpha_composite(image, shadow.filter(ImageFilter.GaussianBlur(5 * SCALE)))
+    effects = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(effects)
+    if state == 'hearing':      # sound rings, louder voice = brighter rings
+        for k in (0, 1):
+            f = (t + k / 2) % 1
+            r = S * (.40 + .50 * f)
+            draw.ellipse((c - r, c - r, c + r, c + r), outline=colour + (int((1 - f) ** 1.5 * (130 + 125 * voice)),),
+                         width=int(1.6 * SCALE))
+    elif state == 'thinking':   # three dots circling, a fading trail
+        for k, alpha in enumerate((255, 160, 80)):
+            a = 2 * math.pi * t - k * .45
+            r, d = S * .64, 2.4 * SCALE * (1 - k * .18)
+            x, y = c + r * math.cos(a), c + r * math.sin(a)
+            draw.ellipse((x - d, y - d, x + d, y + d), fill=colour + (alpha,))
+    elif state == 'working':    # a spinning arc on a faint ring
+        r = S * .64
+        draw.ellipse((c - r, c - r, c + r, c + r), outline=colour + (45,), width=int(1.5 * SCALE))
+        start = 360 * t
+        draw.arc((c - r, c - r, c + r, c + r), start, start + 110, fill=(255, 176, 120, 255), width=3 * SCALE)
+    image = Image.alpha_composite(image, effects)
+    glow_alpha, glow_size = {'ready': (90 + 120 * wave, .48 + .10 * wave), 'listening': (80 + 100 * wave, .46 + .08 * wave),
+                             'hearing': (150 + 90 * voice, .50 + .16 * voice), 'thinking': (150, .48),
+                             'working': (170 + 60 * wave, .54 + .05 * wave)}.get(state, (40, .40))
+    angle = (math.pi / 2) * t if state == 'thinking' else 0.0
+    glow = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    _sparkle(ImageDraw.Draw(glow), c, c, S * glow_size, colour + (int(glow_alpha),), 2.4, angle)
+    image = Image.alpha_composite(image, glow.filter(ImageFilter.GaussianBlur(6 * SCALE)))
+    core = {'thinking': (226, 232, 255), 'idle': (205, 190, 175)}.get(state, (255, 230, 200))
+    _sparkle(ImageDraw.Draw(image), c, c, S * .46, colour + (255,), 3.0, angle)
+    _sparkle(ImageDraw.Draw(image), c, c, S * .22, core + (255,), 3.0, angle)
+    return image.resize((W // SCALE, W // SCALE), Image.LANCZOS)
+
+
+def _label(text, colour):
+    from PIL import ImageFont
+    font = ImageFont.truetype(LABEL_FONT, 14 * SCALE)
+    h, dot, padx = 24 * SCALE, 7 * SCALE, 10 * SCALE
+    w = min(int(font.getlength(text) + 2 * padx + dot + 7 * SCALE), (PRESENCE[0] - 2) * SCALE)
+    image = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, w - 1, h - 1), h // 2, fill=(23, 23, 27, 235), outline=colour + (150,), width=SCALE)
+    draw.ellipse((padx, (h - dot) / 2, padx + dot, (h + dot) / 2), fill=colour + (255,))
+    draw.text((padx + dot + 6 * SCALE, h / 2), text, font=font, fill=(238, 236, 232, 255), anchor='lm')
+    return image.resize((w // SCALE, h // SCALE), Image.LANCZOS)
+
+
+def edge_strip(length, thickness, side):
+    """One side of the glow round the screen: warm light fading inward from the edge, with a thin bright line at
+    the edge itself (Starfall has the mouse and keyboard). side: top, bottom, left or right."""
+    column = Image.new('RGBA', (1, thickness))
+    pixels = []
+    for d in range(thickness):
+        k = d / thickness
+        mix = tuple(int(a + (b - a) * k) for a, b in zip(DEEP, ACCENT))
+        pixels.append((233, 141, 84, 235) if d < 2 else mix + (int(150 * (1 - k) ** 2.4),))
+    column.putdata(pixels)
+    strip = column.resize((length, thickness), Image.NEAREST)   # top: brightest along the top edge
+    if side == 'bottom':return strip.transpose(Image.FLIP_TOP_BOTTOM)
+    if side == 'left':return strip.rotate(90, expand=True)
+    if side == 'right':return strip.rotate(90, expand=True).transpose(Image.FLIP_LEFT_RIGHT)
+    return strip

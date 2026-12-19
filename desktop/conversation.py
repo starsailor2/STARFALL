@@ -214,7 +214,8 @@ async def serve_chat(cfg,emit,inbox):
     async def warm(name):
         try:
             if name not in providers:providers[name]=get_provider(name,cfg)
-            if isinstance(providers[name],chatgpt.ChatGPTProvider):await providers[name].warm()
+            from providers import open_connection
+            await open_connection(providers[name])  # Codex app-server, or the API's HTTPS connection
             emit('chat_ready',provider=name)
         except Exception as exc:
             emit('chat_ready',provider=name,error=friendly_error(exc))
