@@ -33,8 +33,16 @@ ALIASES={
 }
 
 
+# Words people add to an app's name that are not part of it: "open the already open Chrome", "bring back my
+# minimized Spotify", "open Chrome again".
+_FILLER=re.compile(r'\b(?:the|my|already|existing|opened|open|running|minimi[sz]ed|same|again|back|previous|that|this)\b')
+
+
 def _clean(name):
-    return re.sub(r'\s+',' ',re.sub(r'\.exe$','',name.strip().lower().removeprefix('the ').removesuffix(' app').removesuffix(' application'))).strip()
+    name=re.sub(r'\s+',' ',re.sub(r'\.exe$','',name.strip().lower().rstrip('.!?').removeprefix('the ').removesuffix(' app').removesuffix(' application'))).strip()
+    core=re.sub(r'\s+',' ',_FILLER.sub(' ',name)).strip()
+    core=re.sub(r'\s+(?:app|application|window)$','',core)
+    return core or name
 
 
 def process_name(pid):
@@ -86,7 +94,9 @@ def find_window(name):
 
 
 def activate(hwnd):
-    """Bring a window to the front (restoring it if minimized). True when it is in front."""
+    """Bring a window back to the front, restoring it if it is minimized. True when it is in front.
+    Windows sometimes keeps a background process from taking the focus; then the window is still restored, and
+    SwitchToThisWindow (what Alt+Tab uses) is tried before giving up."""
     fg=u.GetForegroundWindow()
     fg_thread=u.GetWindowThreadProcessId(fg,None);me=k.GetCurrentThreadId()
     attached=fg_thread and fg_thread!=me and u.AttachThreadInput(me,fg_thread,True)
@@ -95,6 +105,8 @@ def activate(hwnd):
         u.BringWindowToTop(hwnd);u.SetForegroundWindow(hwnd)
     finally:
         if attached:u.AttachThreadInput(me,fg_thread,False)
+    if u.GetForegroundWindow()!=hwnd:
+        u.SwitchToThisWindow(hwnd,True)
     return u.GetForegroundWindow()==hwnd
 
 
@@ -137,7 +149,8 @@ def open_app(name):
     """('switched', title) if a window of the app was brought to the front,
     ('launched', shortcut name) if it was started; None when the app is unknown here."""
     window=find_window(name)
-    if window and activate(window[0]):return 'switched',window[1]
+    if window:  # running (minimized or not): bring that window back, never start a second copy
+        activate(window[0]);return 'switched',window[1]
     shortcut=find_shortcut(name)
     if shortcut:
         os.startfile(str(shortcut));return 'launched',shortcut.stem
@@ -147,6 +160,17 @@ def open_app(name):
 def desktop_context(max_windows=14):
     """Which apps have windows open, front-most first, for the planner. App names only:
     window titles can name private files and are never sent; the screenshot shows what is visible."""
-    counts={}
-    for _,stem,_ in app_windows()[:max_windows]:counts[stem]=counts.get(stem,0)+1
-    return ', '.join(f'{stem} ({n} windows)' if n>1 else stem for stem,n in counts.items())
+    counts,minimized={},{}
+    for hwnd,stem,_ in app_windows()[:max_windows]:
+        counts[stem]=counts.get(stem,0)+1
+        if u.IsIconic(hwnd):minimized[stem]=minimized.get(stem,0)+1
+    def describe(stem,n):
+        m=minimized.get(stem,0)
+        if n==1:return f'{stem} (minimized)' if m else stem
+        return f'{stem} ({n} windows' + (f', {m} minimized)' if m else ')')
+    return ', '.join(describe(stem,n) for stem,n in counts.items())
+
+
+def minimized_apps():
+    """Apps whose windows are minimized right now (to the taskbar, even when it is hidden): [(hwnd, stem, title)]."""
+    return [row for row in app_windows() if u.IsIconic(row[0])]

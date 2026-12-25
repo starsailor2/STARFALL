@@ -65,6 +65,7 @@ def browser_request(text):
         if not action:return None
         verb,label=action.groups()
         verb=verb.lower()
+        if verb=='click':label=re.sub(r'^on\s+(?=the\s+)', '', label, flags=re.I)
         value=None
         if verb=='press' and not re.search(r'\s+(button|link|checkbox)$',label,re.I):return None
     label=re.sub(r'^the\s+','',label,flags=re.I).strip()

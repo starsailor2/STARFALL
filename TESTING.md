@@ -6,9 +6,10 @@ Every change is checked the same way, then tried live, then tuned from what the 
 ```
 runtime\PFiles64\Freefall\brain\python\python.exe tests\test_smart_actions.py   (and the other tests\test_*.py)
 .venv\Scripts\python.exe tests\check_simple_ui.py [screenshot folder]             the whole app, without workers or a microphone
+.venv\Scripts\python.exe tests\check_memory_ui.py                               teaching, review, replay and stopping
 ```
 `test_*.py` run on the engine's Python (they import Freefall). `check_simple_ui.py` drives the real app with fake
-workers: the star, the one-time Allow, instant commands, fast/deep model routing, step plans, retries, approvals by
+workers: the star, the one-time Allow, instant commands, fast/deep model routing, step plans, retries, what steps found passed on, replans and their limit, reading plans that end with an answer, approvals by
 voice, corrections and queued requests while busy, and that nothing is kept.
 
 ## 1b. The native face (about 30 s; the star, a note, a card and the glow show for a few seconds)
@@ -19,6 +20,11 @@ cd face; cargo test --release; cd ..                                            
 ```
 
 ## 2. A real task, end to end (moves your pointer: leave the mouse alone)
+For a restricted spoken check, exit Starfall, open `tests/voice-click.html` in Chrome, run
+`.venv\Scripts\python.exe tests\check_chrome_voice.py` and focus the test page. When the star says Listening,
+say “Starfall, click the Blue button.” The check requires a matching transcript, native glow, verified activation
+and a page count of Blue 1 and Gray 0. The test closes its own session.
+
 Close Starfall first (this uses its own copy), then:
 ```
 .venv\Scripts\python.exe tests\live_task.py "open MrBeast's channel on YouTube, go to his latest video and like it"
@@ -38,7 +44,7 @@ speakers in `hearing\impostors\<set>\` for a stronger test. New microphone? Reco
 `state\hearing\voiceprint.npy` (rebuilt from the newest recording at start) and run the benches.
 
 ## 4. Live session report
-Use Starfall normally for a few minutes, then:
+To opt in, set `"session_log": true` in `state/settings.json` and restart. Use Starfall for a few minutes, then run
 ```
 .venv\Scripts\python.exe hearing\live_report.py [--last N]
 ```

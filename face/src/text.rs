@@ -58,12 +58,22 @@ impl Fonts {
         w
     }
 
-    /// Lines no wider than `max` (a word longer than a line gets a line of its own); "\n" breaks a line.
+    /// Keep long, unbroken labels and URLs inside the card too.
     pub fn wrap(&self, bold: bool, px: f32, text: &str, max: f32) -> Vec<String> {
         let mut lines = Vec::new();
         for para in text.split('\n') {
             let mut line = String::new();
             for word in para.split(' ') {
+                if self.width(bold, px, word) > max {
+                    if !line.is_empty() { lines.push(std::mem::take(&mut line)); }
+                    for c in word.chars() {
+                        if !line.is_empty() && self.width(bold, px, &format!("{line}{c}")) > max {
+                            lines.push(std::mem::take(&mut line));
+                        }
+                        line.push(c);
+                    }
+                    continue;
+                }
                 let trial = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
                 if line.is_empty() || self.width(bold, px, &trial) <= max {
                     line = trial;

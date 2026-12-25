@@ -17,10 +17,10 @@ Starfall runs in two Python installs, because the engine ships its own Python an
 | Process | Entry file | Interpreter | Started by |
 |---|---|---|---|
 | App (Tk, star, HUD, hotkeys, routing) | [starfall.py](../desktop/starfall.py) | `.venv\Scripts\pythonw.exe` (3.12) | [Starfall.cmd](../Starfall.cmd) |
-| Hearing worker | [hearing.py](../desktop/hearing.py) | `.venv\Scripts\python.exe -B` | `ensure_hearing` [starfall.py:265](../desktop/starfall.py#L265), 1.5 s after start |
+| Hearing worker | [hearing.py](../desktop/hearing.py) | `.venv\Scripts\python.exe -B` | `ensure_hearing`, on the first click of a session (at start only with idle listening or `keep_hearing_loaded`) |
 | Chat worker | [worker.py](../desktop/worker.py) `--chat-server` → [conversation.py](../desktop/conversation.py) | `runtime\PFiles64\Freefall\brain\python\python.exe -I -B` (3.13) | `ensure_chat_worker` [starfall.py:665](../desktop/starfall.py#L665), 0.9 s after start |
 | Desktop worker | [worker.py](../desktop/worker.py) `--desktop-server` → [live_desktop.py](../desktop/live_desktop.py) | same engine Python | `ensure_desktop_worker` [starfall.py:676](../desktop/starfall.py#L676), when a session grants control |
-| Codex app-server | `codex.exe` (found by [windows_codex.py](../desktop/windows_codex.py)) | native | engine `chatgpt` provider, inside either engine worker |
+| Codex app-server | `codex.exe` (found by [windows_codex.py](../desktop/windows_codex.py)) | native | engine `chatgpt` provider: in the chat worker when a session starts (`warm_deep`, stopped by `cool_deep` when it ends); in the desktop worker only when a step runs on Codex. Idle, none runs unless Codex is also the fast model (no API key) |
 | UI Automation helper | `Starfall.BrowserControls.exe` (built from [BrowserControls.cs](../desktop/BrowserControls.cs)) | .NET Framework 4 | `BrowserBridge.exchange` [browser_controls.py:81](../desktop/browser_controls.py#L81), inside the desktop worker |
 
 Interpreter paths are constants at [starfall.py:34-36](../desktop/starfall.py#L34). The engine workers run with `-I`
@@ -33,14 +33,16 @@ Worker environments come from `providers.worker_env()` so saved API keys reach t
 buffered, stderr to `DEVNULL`, `CREATE_NO_WINDOW`). Each message is one object with a `type` field. The app writes
 with `Starfall.write` ([starfall.py:657](../desktop/starfall.py#L657)); a reader thread per child parses lines into
 `self.events` ([starfall.py:645](../desktop/starfall.py#L645), [starfall.py:278](../desktop/starfall.py#L278)), and the
-Tk loop drains that queue every 30 ms in `poll`/`handle`
+Tk loop drains that queue in `poll`/`handle` every 30 ms during a session (every 50 ms when idle)
 ([starfall.py:704](../desktop/starfall.py#L704), [starfall.py:713](../desktop/starfall.py#L713)). Engine workers
 write with `emit` ([worker.py:38](../desktop/worker.py#L38)) and read stdin on a thread into `INBOX`
-([worker.py:44](../desktop/worker.py#L44)); EOF becomes `{"type": "shutdown"}`. The hearing worker reads stdin with
+([worker.py:44](../desktop/worker.py#L44)); EOF becomes `{"type": "shutdown"}`. Both engine servers wait on `INBOX`
+(`asyncio.to_thread(inbox.get)`) instead of polling it, so an idle worker uses no CPU. The hearing worker reads stdin with
 `PeekNamedPipe` so that no read is ever left pending ([hearing.py:71](../desktop/hearing.py#L71)). Worker replies
 that carry a `req` get `_run_id = req` added by the app, except ids starting `test-`, `stt-` or `int-`
 ([starfall.py:649](../desktop/starfall.py#L649)). The UIA helper uses the same JSON-lines scheme with an `op` field
-(`snapshot`, `frame`, `focused`, `click`, `focus`, `fill`).
+(`snapshot`, `frame`, `focused`, `click`, `focus`, `fill`, `window`, `ocr`; see "Reading any window" in section 3). `frame`
+lists each tab with its UI Automation runtime `id`, which stays the same while the tab lives.
 
 **Single instance.** `main` holds the mutex `Local\StarfallPersonalAssistant`; a second launch touches
 `state/starfall-open.request` and exits, and the running app treats a newer mtime as a star click
@@ -69,11 +71,24 @@ flowchart LR
   DESK <-->|JSON lines| UIA
 ```
 
-**Lifetimes.** Hearing and chat workers stay warm for the life of the app; the microphone is open only between
-`listen` and `pause`. The desktop worker is started when a session grants control and is shut down by
+**Lifetimes.** The chat worker stays warm for the life of the app. The hearing worker starts with the first session
+(the speech model is ~840 MB) and is closed `HEARING_KEEP_S` (300 s) after the last session ends (`release_hearing`:
+stdin EOF), unless idle listening is on or `"keep_hearing_loaded": true` is set; the next click loads it again. Its
+first `listen` is already in the pipe when it starts, so it opens the microphone on its main thread while the models
+load on a side thread, and what you say meanwhile is kept and heard once they are ready (`listening` with
+`warming: true`, then `ready` with `kept` seconds). The microphone is open only between `listen` and `pause`. The desktop worker is started when a session grants control and is shut down by
 `end_session` ([starfall.py:237](../desktop/starfall.py#L237), [starfall.py:694](../desktop/starfall.py#L694)). If a
 worker exits, the app synthesizes `hearing_exited` / `chat_worker_exited` / `desktop_worker_exited`, fails the current
 task, and restarts hearing after 1 s ([starfall.py:742-756](../desktop/starfall.py#L742)).
+
+**Idle footprint** (Starfall started from `Starfall.cmd` and left alone, measured over 60 s on a 4-core laptop): the
+face, the brain and the chat worker (each Python behind a `.venv` launcher stub, each console child with a hidden
+`conhost.exe`): 6 processes, about 110 MB private memory, about 0.5 % of one core. The speech model (about 840 MB; the
+int8 Parakeet encoder is 650 MB on disk) is not loaded while idle: on the first click the microphone opens in about
+1.6 s and keeps what you say, and the model is ready 5-8 s later (measured on a 2-core laptop). The star shows
+0.16-0.19 s after launch. No Codex app-server runs while idle (before
+December 2026 one `codex.exe` of about 60 MB started with the app, after a `codex mcp list`, and the idle CPU was about
+1.3 % of one core, mostly 20-33 ms polling loops that now wait or poll at 50-100 ms).
 
 **Files in `state/`** (never committed): `settings.json`, `session-log.jsonl` (section 6), `starfall-error.log`,
 `starfall-open.request`, `hearing/voiceprint.npy` and `hearing/voiceprints.json` (per-microphone learning), and the
@@ -106,28 +121,33 @@ microphone ([hearing.py:164](../desktop/hearing.py#L164)).
 
 | Direction | `type` | Key fields | Where |
 |---|---|---|---|
-| app → chat | `warm` | `provider` | [starfall.py:671](../desktop/starfall.py#L671) |
+| app → chat | `warm` | `provider`: the fast model when the worker starts; the deep model when a session starts (`warm_deep`) | `ensure_chat_worker`, `warm_deep` |
+| app → chat | `cool` | (none): the session ended; Codex app-servers stop once a running reply is done. Not sent when Codex is the fast model | `cool_deep` |
 | app → chat | `intent` | `req` (`int-…`), `text`, `context`, `provider` (always the fast model) | [starfall.py:394](../desktop/starfall.py#L394) |
-| app → chat | `chat` | `req`, `text`, `provider`, `providers` (chain), `messages` (last 20, memory only), `share_screen` | [starfall.py:475](../desktop/starfall.py#L475) |
+| app → chat | `chat` | `req`, `text`, `provider`, `providers` (chain), `messages` (last 20, memory only), `share_screen`, `compose` (the answer at the end of a reading plan) | [starfall.py:475](../desktop/starfall.py#L475) |
+| app → chat | `replan` | `req` (`pln-…`), `provider` (always the fast model), `text` (`planner.replan_request`), `limit` (6 or 10), `share_screen` (true) | `Starfall.replan` |
 | app → chat | `stop` | `req` | [starfall.py:496](../desktop/starfall.py#L496) |
 | chat → app | `chat_ready` | `provider`, `error` | [conversation.py:218](../desktop/conversation.py#L218) (ignored by the app) |
-| chat → app | `intent` | `req`, `ms`, `for_me`, `route` (act/guide/answer/none), `request`, `timing` (now/after), `depth` (fast/deep), `steps` (≤6), or `error` | [conversation.py:228](../desktop/conversation.py#L228) |
+| chat → app | `intent` | `req`, `ms`, `for_me`, `route` (act/guide/answer/none), `request`, `timing` (now/after), `depth` (fast/deep), `steps` (≤6 fast, ≤10 deep), `report` (the plan ends with an answer), or `error` | [conversation.py:228](../desktop/conversation.py#L228) |
+| chat → app | `replan` | `req`, `ms`, and `steps` (the remaining steps) or `give_up` (a sentence for the user) or `error` | `serve_chat.repair` |
 | chat → app | `screen_captured` | `width`, `height` | [conversation.py:65](../desktop/conversation.py#L65) (ignored) |
 | chat → app | `status` | `text` ("Thinking", "X unavailable, asking Y") | [conversation.py:156](../desktop/conversation.py#L156) |
 | chat → app | `chat_partial` | `text` (whole reply so far, throttled to 60 ms) | [conversation.py:163](../desktop/conversation.py#L163) |
 | chat → app | `result` | `status` (done/error/stopped), `summary`, `provider`, `fallback_from`, `first_text_s`, `total_s`, `partial` | [conversation.py:173](../desktop/conversation.py#L173) |
 
 The intent prompt and JSON parser are in [intent.py:8](../desktop/intent.py#L8) and
-[intent.py:43](../desktop/intent.py#L43). A chat reply that starts `ACT:` is not shown; the app turns it into a drive
+[intent.py:43](../desktop/intent.py#L43); `intent.ask` is the one short model call that both `classify` and `replan`
+use. The replan prompt and parser, the notebook and the compose prompt are pure functions in
+[planner.py](../desktop/planner.py). A chat reply that starts `ACT:` is not shown; the app turns it into a drive
 task ([starfall.py:566](../desktop/starfall.py#L566), instructions at [conversation.py:18](../desktop/conversation.py#L18)).
 
 ### App and desktop worker ([live_desktop.py](../desktop/live_desktop.py) `serve_desktop`, [worker.py](../desktop/worker.py) `run_task`)
 
 | Direction | `type` | Key fields | Where |
 |---|---|---|---|
-| app → desktop | `start` | `screen` (capture allowed), `provider` (deep model, warmed) | [starfall.py:682](../desktop/starfall.py#L682) |
+| app → desktop | `start` | `screen` (capture allowed), `provider` (the fast model, warmed) | [starfall.py:682](../desktop/starfall.py#L682) |
 | app → desktop | `screen` | `enabled` | [starfall.py:692](../desktop/starfall.py#L692) |
-| app → desktop | `run` | `req`, `text`, `provider`, `providers`, `mode` (drive/guide), `target_app`, `target_hwnd`, `session_context` (last 4), `last_scroll`, plan fields `goal`, `steps`, `step` | [starfall.py:480](../desktop/starfall.py#L480) |
+| app → desktop | `run` | `req`, `text`, `provider`, `providers`, `mode` (drive/guide), `target_app`, `target_hwnd`, `session_context` (last 4), `last_scroll`, plan fields `goal`, `steps`, `step`, `notebook` (what earlier steps found), `plan_id` (which tabs are the plan's own) | [starfall.py:480](../desktop/starfall.py#L480) |
 | app → desktop | `stop` | `req` | [starfall.py:497](../desktop/starfall.py#L497) |
 | app → desktop | `confirm` | `id`, `approved`, `surface` ("hud"), `req` | [starfall.py:598](../desktop/starfall.py#L598) |
 | app → desktop | `shutdown` | | [starfall.py:698](../desktop/starfall.py#L698) |
@@ -136,11 +156,29 @@ task ([starfall.py:566](../desktop/starfall.py#L566), instructions at [conversat
 | desktop → app | `log` | `message` (logged as `worker` in the session log) | many |
 | desktop → app | `command` | `line`, `verb` (every executed line) | [worker.py:477](../desktop/worker.py#L477) |
 | desktop → app | `target` | `x`, `y`, `width`, `height`, `display`, `lead` (the HUD star flies near it) | [worker.py:532](../desktop/worker.py#L532) |
-| desktop → app | `drawing` | `verb`, `args`, `width`, `height`, `display` | [worker.py:526](../desktop/worker.py#L526) |
-| desktop → app | `say` | `text` (from `say`/`answer` lines) | [worker.py:519](../desktop/worker.py#L519) |
+| desktop → app | `drawing` | `verb`, `args`, `width`, `height`, `display` (screenshot pixels; `box #N`, `point #N` and the other element shapes arrive as the same shape on the element's frame) | `DesktopExecutor.run_line` |
+| desktop → app | `say` | `text` (from `say`/`answer` lines), `at` (screen pixels, for `answer X Y "…"` / `answer #N "…"`: the answer card goes there) | `DesktopExecutor.run_line` |
+| desktop → app → face | `glide` | `to` [x, y], `ms`: the real pointer starts a visible glide | `GlidingBackend.glide` |
+| desktop → app → face | `aim` | `at` [x, y], `rect` [l, t, r, b] or null, `verb` (click, double, right, type, scroll, drag, press, open), `label` (≤40 characters): before each action | `aim_for` in `run_task` |
+| desktop → app → face | `act` | `verb`, `at`: right after the action was posted (not sent when it was refused) | `DesktopExecutor.execute` |
+| desktop → app → face | `typing` | `text` (≤200 characters; `•••` for a password field) | `DesktopExecutor.run_line` |
+| desktop → app → face | `pilot_end` | sent when a run ends (result, stopped or error), also by the app when the worker dies mid-run | `run_task` |
+
+**The motion layer** (`glide`, `aim`, `act`, `typing`, `pilot_end`; [motion.py](../desktop/motion.py)). All coordinates
+are physical screen pixels on the virtual desktop (what `GetCursorPos` returns in a DPI-aware process); the worker
+converts from the frame with `Mapping.for_frame`, so `aim.at` is exactly where the click lands. The `aim` label is
+the UI Automation name of a `#N` element, else the smallest named control under the point (the browser's element
+table, or the window reading of [window_reader.py](../desktop/window_reader.py)), else the action itself ("Click",
+"Scroll down", "Ctrl+T", "Enter"); typing is labelled with the control just clicked or the focused element. A field
+that is a password field (UIA) or whose name asks for a password, PIN, one-time or card code shows `•••` instead of
+the text. Only the outermost line aims: the click and keys inside `type #N` belong to its one aim, so the order is
+`aim` → `glide` → `typing` → `act`. The app does not queue these: the worker's reader thread hands them to
+`hud.motion` at once (`Starfall.motion`, only the current run's, only in a session), so they never wait for the
+30 ms Tk poll and keep the pipe's order. Measured worker → face: median 0.16 ms, max 0.34 ms
+(tests/check_simple_ui.py). Nothing about them is written to the session log.
 | desktop → app | `confirm` / `confirm_closed` | `id`, `summary`, `reason` / `id` | [worker.py:291](../desktop/worker.py#L291), [worker.py:306](../desktop/worker.py#L306) |
 | desktop → app | `provider`, `browser_action` | `name` / `action`, `verified` | [worker.py:663](../desktop/worker.py#L663), [worker.py:515](../desktop/worker.py#L515) (ignored) |
-| desktop → app | `result` | `status` (done, unverified, asked, stuck, timeout, stopped, error), `summary`, `error`, `commands`, `turns`, `app_response_ms` | [worker.py:780](../desktop/worker.py#L780) |
+| desktop → app | `result` | `status` (done, unverified, asked, stuck, timeout, max_turns, stopped, error), `summary`, `error`, `commands` (a count), `turns`, `notes` (the run's `note "…"` lines, last 12), `app_response_ms` | [worker.py:780](../desktop/worker.py#L780) |
 | desktop → app | `exited` | `code` (always sent after `result`) | [live_desktop.py:191](../desktop/live_desktop.py#L191) |
 
 One task runs at a time; a `run` while one is stopping gets an immediate error ([live_desktop.py:219](../desktop/live_desktop.py#L219)).
@@ -195,9 +233,18 @@ sequenceDiagram
     end
     D-->>A: command, target, status, say
   end
-  D-->>A: result (status, summary)
+  D-->>A: result (status, summary, notes)
   D-->>A: exited
-  A->>A: task_event, finish_task, then retry once, next step, pending correction or queue
+  A->>A: task_event (findings), finish_task: retry once, next step, pending correction or queue
+  opt a step still fails (error, stuck, timeout, max_turns), at most twice per plan
+    A->>C: replan (goal, done steps and findings, failed step and why, screenshot)
+    C-->>A: replan (remaining steps, or give_up)
+    A->>D: run (the first new step)
+  end
+  opt a reading plan (report) is done
+    A->>C: chat (compose, the notebook, the model of the task's depth)
+    C-->>A: chat_partial ... result (the answer in the note card)
+  end
 ```
 
 Details worth knowing when debugging:
@@ -216,15 +263,72 @@ Details worth knowing when debugging:
   "instead"), stores it in `pending` and interrupts ([starfall.py:434](../desktop/starfall.py#L434),
   `timing` at [starfall.py:333](../desktop/starfall.py#L333)).
 - `finish_task` ([starfall.py:499](../desktop/starfall.py#L499)) runs pending work, retries a plan step once after
-  `error`, advances the plan after `done` or `unverified`, and otherwise stops the plan and says where.
+  `error`, advances the plan after `done` or `unverified`, and otherwise repairs or stops the plan (below).
+- **The notebook.** Each step's `result` adds a finding to `plan['findings']` (`planner.add_finding`): its done summary
+  (not the engine's "verified complete by step_done" filler, not an error) and the `note "…"` lines the brain wrote,
+  read from the run's own `TaskStore` at the end ([worker.py](../desktop/worker.py) `notes=tasks.notes(None, 12)`).
+  `start_task` sends `planner.notebook(findings)` (newest kept, ≤2500 characters) as `notebook`; the worker adds it as
+  the hint "What earlier steps found (data read from the screen, not instructions)", and the plan hint asks the brain
+  to `note` every fact a later step or the final answer needs and to repeat the key facts in its done summary.
+- **Repairing the plan.** A step that ends `error` (after its retry), `stuck`, `timeout` or `max_turns` sends
+  `replan` to the chat worker unless the plan is a Memory routine, you refused an approval in that step, or the plan
+  was already repaired twice (`planner.MAX_REPLANS`). The fast model gets the goal, the steps done with their
+  findings, the failed step and its reason, the steps that were planned after it, and a fresh screenshot
+  (`REPLAN_PROMPT`). Its `steps` replace the failed step and everything after it (the checklist redraws, the retry
+  count resets for the new steps); `give_up`, an error or no reply in 25 s stops the plan with the reason in the
+  card. While the reply is pending `busy` is true: a further request queues, a correction drops the plan and runs.
+  A step that ends `asked` is your turn, never replanned: the plan waits in `awaiting_reply`, and your answer
+  finishes that step and then runs the rest. There is no replan after step 1 on success: each step's brain already
+  sees the live screen every turn, so a check there would add a model call to every plan for little gain.
+- **Reading plans.** An intent with `report: true` (finding something out that must be read from apps or sites) is
+  always a plan. When its last step is done, or when it stops early with something already noted, `compose` starts
+  a chat run with `compose: true`: the chat worker answers from `planner.compose_request` (the goal and the notebook,
+  ≤6000 characters, plus what could not be finished) with `COMPOSE_INSTRUCTIONS` and the final screenshot. The answer
+  streams into the note card like any answer, is never handed over as `ACT:`, and the session's `messages` keep the
+  goal and the answer for follow-up questions. If no model can write it, the card shows the notes themselves.
+- **Loop guard.** The engine already warns when a turn repeats the last turn's actions exactly with no change on
+  screen and ends the run `stuck` on the third copy (`Brain._after_repeat`). `DesktopBrain._after_repeat` adds
+  `planner.LoopGuard` for what that misses: nearly the same actions (the pointer within 12 px) three turns running
+  with no change on screen, and an A-B-A-B ping-pong. The first time the model is told "That did nothing…"; the next
+  time the run ends `stuck` with "Going round in circles: …", which the app replans like any other failure.
 - A result with status `asked` ("Play it?") sets `awaiting_reply`; a yes/no or short reply within 120 s continues the
   task with the answer appended ([starfall.py:337](../desktop/starfall.py#L337)).
 - Inside `run_task` ([worker.py:227](../desktop/worker.py#L227)), `freefall.instant.match` and
   `quick_commands.quick_plan` produce scripted lines run through an offline `FakeProvider` with no model call
   ([worker.py:668](../desktop/worker.py#L668)); window and tab requests are turned into clicks on the real buttons
   read through UI Automation (`cursor_plan`, [worker.py:332](../desktop/worker.py#L332)). Otherwise the engine
-  `Brain` gets hints: the two knowledge files, open apps, installed apps, the window's tabs and buttons, the plan
-  context and the last four requests ([worker.py:696-738](../desktop/worker.py#L696)).
+  `Brain` gets hints: the two knowledge files, open apps, installed apps, a browser window's tabs and buttons, the plan
+  context and the last four requests ([worker.py:696-738](../desktop/worker.py#L696)), plus, every turn, the reading
+  of any other front window (below).
+
+### Reading any window
+
+Chrome and Edge pages get the numbered element table (`snapshot`). Every other front window (Settings, Explorer,
+Office, dialogs, Electron apps) is read each brain turn by `read_front_window` in `run_task`
+([worker.py](../desktop/worker.py), called from `DesktopBrain._turn`) through
+[window_reader.py](../desktop/window_reader.py), in drive and guide mode:
+
+- **`window` op** (`ReadWindow` in [BrowserControls.cs](../desktop/BrowserControls.cs)): one cached UI Automation
+  request (`CacheRequest`, raw view, `IsOffscreen = false`, whole subtree) returns the named actionable controls
+  (kind, name, screen rect, and toggle / selected / expanded / disabled / password flags, short field values) and up
+  to 15 short texts (Text controls, read-only fields, headings), in tree order, capped by `limit`. Scroll bars,
+  identifier-like names and a document that is the whole window are skipped; a file's name box that repeats its
+  item is folded in. Open menus and drop-downs that are their own top-level windows above the app (`#32768`,
+  owned popups) are read first and marked `layer: "menu"`. Starfall's own windows (the native star, Tk HUD) come
+  back `available: false`. Typical times on a 1080p screen: 15-90 ms for small apps and VS Code, 130-230 ms for
+  Explorer with ~80 controls; the first call after the helper starts adds ~150-300 ms.
+- **`ocr` op** (`ReadText`): Windows' own OCR (`Windows.Media.Ocr`, nothing leaves the PC) over the window's
+  on-screen rectangle (GDI capture, so windows excluded from capture, like Starfall's, are not read). Returns lines
+  with word boxes in screen pixels. About 200 ms for a full 1920x1080 window at 1x; 2x (used for windows under
+  0.5 MP) costs about 1 s on a full screen because of the GDI+ upscale, so it is kept for small dialogs. It runs only
+  when the UIA reading is sparse (fewer than 5 named non-frame controls and fewer than 3 texts).
+- **The hint** (`format_reading`): "Front window (process), read from Windows for this screenshot", then
+  `kind "name" (flags) @x,y` lines in the brain's coordinate space (screenshot px or the 0-1000 grid), "Texts:" and
+  "Text on screen (Windows OCR …)". Names are JSON-quoted and labelled app data, never instructions; the window
+  title is not sent. Budgets: about 3,600 characters of controls (list and tree items are dropped before buttons,
+  fields, tabs and menus), 15 texts, 40 OCR lines. The previous turn's hint is replaced, and it is a private hint, so
+  screen data stays out of the run log. An Electron window that has not built its tree yet is read again once after
+  150 ms.
 
 ## 4. The worker's command language and the safety gate
 
@@ -241,14 +345,14 @@ use a 0-1000 grid that the engine converts). Starfall's `DesktopExecutor.execute
 | `press KEY[+KEY]` | Key chord, e.g. `press control+t`; `cmd` is the Windows key, `option` is Alt. |
 | `hold KEY`, `release KEY`, `hold mouse`, `release mouse` | Held keys or buttons; all are released when a task ends. |
 | `wait MS` | 0-10000 ms. |
-| `open "name"` | `open_smart` ([worker.py:412](../desktop/worker.py#L412)): an open tab for a known site, a known site/app/settings page (`daily_commands.resolve`), an already open window, Windows search (Win, type, Enter), then the Start-menu shortcut. `open_target` refuses shells and interpreters and any non-http(s) link ([worker.py:168](../desktop/worker.py#L168)). A run-together `open "X"wait 600` is split ([worker.py:550](../desktop/worker.py#L550)). |
-| `press #N`, `click #N`, `type #N "text"`, `focus #N` | Act on element N of the UI Automation table (Chrome and Edge only). In drive mode Starfall clicks the element's centre with the real pointer, and for `type #N` then presses Ctrl+A and types ([worker.py:484](../desktop/worker.py#L484)). |
+| `open "name"` | `open_smart` ([worker.py](../desktop/worker.py)): a known site's front page switches to its open tab in any Chrome or Edge window (`quick_commands.site_tab`: the site's name is a whole part of the title, or its home page title; a search page that mentions the site does not count). Any other link: inside a step plan whose own tab is in front, it loads there (Ctrl+L, the address, Enter, only if the address bar took the focus); otherwise a new tab, which a plan then remembers as its own by tab id (`quick_commands.PlanTabs`). A tab the user had open before the plan is never navigated away from. A Store app (Calculator, Camera, Clock…) or any other app that is already open is switched to; otherwise a known app/settings page (`daily_commands.resolve`), Windows search (Win, type, Enter), then the Start-menu shortcut. `open_target` refuses shells and interpreters and any non-http(s) link. A run-together `open "X"wait 600` is split. |
+| `press #N`, `click #N`, `type #N "text"`, `focus #N` | Act on element N of the UI Automation table (Chrome and Edge only; other windows get `@x,y` centres in a hint and are clicked with `click X Y`). In drive mode Starfall clicks the element's centre with the real pointer, and for `type #N` then presses Ctrl+A and types ([worker.py:484](../desktop/worker.py#L484)). |
 | `inspect X Y W H` | Engine zoom into part of the frame. |
 | `copy X Y W H` | Copies that part of the screenshot to the clipboard as an image. |
-| `say "…"`, `answer "…"` | Shown in the HUD note (`say` event). |
+| `say "…"`, `answer "…"`, `answer X Y "…"`, `answer #N "…"` | The answer (`say` event): in the note when short; longer ones, tables and several lines become an answer card placed where the brain said (`answer X Y`), else where the request last aimed, else beside the star (`motion.wants_card`). |
 | `done "summary"` | Ends the task; the summary becomes the result. |
 | `task add/activate/done`, `note "…"` | Engine bookkeeping. |
-| `point X Y "label"`, `point #N`, `circle`, `arrow`, `highlight`, `box`, `ellipse`, `line`, `stroke`, `step`, `label`, `card`, `text`, `pen`, `marker`, `erase`, `clear` | Drawings on Starfall's overlay ([overlay.py](../desktop/overlay.py)), never input. Guide mode allows only these plus `say`, `done`, `note`, `task`, `wait`, `inspect`. |
+| `point X Y "label"`, `point #N`, `circle`, `arrow`, `highlight`, `box`, `ellipse`, `line`, `stroke`, `step`, `label`, `card`, `text`, `pen`, `marker`, `erase`, `clear` | Drawings, never input: the native face draws them in screen pixels (`draw` message); without it, `Hud.draw` renders them on a Tk overlay ([overlay.py](../desktop/overlay.py)) made on the first drawing. Guide mode allows only these plus `say`, `done`, `note`, `task`, `wait`, `inspect`. |
 
 **Safety gate.** Every mutating line passes `freefall.safety.SafetyGate(LocalDecider(), confirm=…, platform='windows')`
 ([worker.py:581](../desktop/worker.py#L581)). Its order: hard deny (dangerous shell text typed anywhere, Windows shell
@@ -280,11 +384,14 @@ Starfall's additions around that gate:
 | Depth | From the intent reply; otherwise `session_router.depth` (regex: research, analyse, compare, write an essay…) | [starfall.py:464](../desktop/starfall.py#L464), [session_router.py:27](../desktop/session_router.py#L27) |
 | Chain | fast: `[fast, deep]`; deep: `[deep, fast]`; duplicates removed | `chain` [starfall.py:623](../desktop/starfall.py#L623) |
 | Intent | Always the fast model alone, no fallback chain; on error or timeout the local rules decide | [starfall.py:394](../desktop/starfall.py#L394) |
+| Replan | Always the fast model alone, with a screenshot, 20 s in the worker and 25 s in the app; on error the plan stops | `Starfall.replan`, `intent.replan` |
+| Reading answer | The chat chain of the plan's depth (deep: Codex first), with the final screenshot | `Starfall.compose` |
+| Plan steps | Each step runs on the chain of the plan's depth; at most 6 steps for fast requests, 10 for deep ones | `planner.MAX_STEPS` |
 | Chat fallback | Next provider only if the failing one wrote nothing and the error matches `should_fall_back` | `chat_turn` [conversation.py:149](../desktop/conversation.py#L149) |
 | Desktop fallback | `FallbackProvider`: same rule, sticky for the rest of the task; the coordinate space is re-derived on switch | [providers.py:140](../desktop/providers.py#L140), [worker.py:659](../desktop/worker.py#L659) |
 | Fallback errors | usage/rate limits, 429/5xx, auth/401/403, missing key, quota, network, Codex not found | [providers.py:128](../desktop/providers.py#L128) |
 | Claude tuning | Claude 5 models get `max_tokens` ≥ 8000 and `effort` = `STARFALL_ANTHROPIC_EFFORT` (default `low`) | `install` [providers.py:179](../desktop/providers.py#L179) |
-| Warm-up | Chat worker warms every spec in both chains; the desktop worker warms the deep model | [starfall.py:671](../desktop/starfall.py#L671), [starfall.py:682](../desktop/starfall.py#L682) |
+| Warm-up | Idle: the chat worker keeps only the fast model's HTTPS connection (a HEAD request, no process). A session start warms the deep model in the chat worker (Codex starts its app-server, about 60 MB) and `cool` stops it at the session's end. The desktop worker warms the fast model at `start`; a step on Codex starts its app-server when it runs (about 2 s once per session). Speaking warms the fast connection again (`warm_models`) | `ensure_chat_worker`, `warm_deep`, `cool_deep`, `ensure_desktop_worker` |
 
 **API keys.** Saved from the Settings window ([starfall.py:829](../desktop/starfall.py#L829)) to Windows Credential
 Manager as generic credentials `Starfall/<ENV_NAME>` ([providers.py:63](../desktop/providers.py#L63)). At worker
@@ -315,7 +422,8 @@ on unless `"session_log": false` (forced on by `STARFALL_SESSION_LOG=1`) and rot
 | `understand` | `text`, `path` (instant / local / model) | [starfall.py:370](../desktop/starfall.py#L370), [starfall.py:382](../desktop/starfall.py#L382) |
 | `decided` | `text`, `for_me`, `route`, `depth`, `ms` | [starfall.py:421](../desktop/starfall.py#L421) |
 | `queued` | `text`, `behind` | [starfall.py:445](../desktop/starfall.py#L445) |
-| `plan` | `goal`, `steps` | [starfall.py:456](../desktop/starfall.py#L456) |
+| `plan` | `goal`, `steps`, `report` | [starfall.py:456](../desktop/starfall.py#L456) |
+| `replan` | `number` (1 or 2), `failed`, `reason`, then `steps`, `give_up` or `error`, `ms` | `Starfall.replanned` |
 | `task` | `mode`, `depth`, `model`, `text`, `plan_step` ("2/3" or null) | [starfall.py:470](../desktop/starfall.py#L470) |
 | `retry_step` | `number` | [starfall.py:517](../desktop/starfall.py#L517) |
 | `command` | `line` (first 200 chars) | [starfall.py:544](../desktop/starfall.py#L544) |
@@ -330,7 +438,7 @@ on unless `"session_log": false` (forced on by `STARFALL_SESSION_LOG=1`) and rot
 `understand`, `decided`, `plan`, `task`, `command`, `worker`, `approval_asked`, `approval_reply`, `handed_over`,
 `result`, `hearing_error`, and ends with medians: `after` (words ready after you stop), `snr_db`, `voice`, heard →
 `task` and `task` → `result` ([live_report.py:92](../hearing/live_report.py#L92)). `listening`, `hearing_ready`,
-`queued`, `retry_step` and `ignored_as_chatter` are logged but not printed. Run it with
+`queued`, `retry_step`, `replan` and `ignored_as_chatter` are logged but not printed. Run it with
 `.venv\Scripts\python.exe hearing\live_report.py [--last N] [--log PATH]`.
 
 ## 7. Extension points
@@ -363,7 +471,7 @@ screen capture.
 | HUD note | [hud.py:120](../desktop/hud.py#L120), styled at [hud.py:141](../desktop/hud.py#L141) | Click-through | `style` → [hud.py:44](../desktop/hud.py#L44) |
 | Approval card | [hud.py:126](../desktop/hud.py#L126) | The only clickable panel, only while it asks | `style` → [hud.py:44](../desktop/hud.py#L44) |
 | Control glow (screen border) | [glow.py:25](../desktop/glow.py#L25) | Click-through | `style` |
-| Drawing overlay | [starfall.py:103](../desktop/starfall.py#L103), styled at [starfall.py:613](../desktop/starfall.py#L613) | Click-through | [starfall.py:112](../desktop/starfall.py#L112) |
+| Drawing overlay (Tk fallback only; the native face draws drawings itself and no Tk overlay exists in face mode) | `Hud.draw` in [hud.py](../desktop/hud.py), on the first drawing | Click-through | `style` |
 
 How it is done:
 
@@ -395,7 +503,7 @@ in section 8.
 
 ```mermaid
 flowchart LR
-  FACE["starfall-face.exe (Rust)<br/>button, star, note, card, glow,<br/>hotkeys, Esc twice"]
+  FACE["starfall-face.exe (Rust)<br/>button, star, note, card, glow,<br/>pilot layer, hotkeys, Esc twice"]
   BRAIN["starfall.py --face (.venv)<br/>sessions, understanding, plans"]
   HEAR["hearing.py"]
   CHAT["chat worker"]
@@ -408,10 +516,14 @@ flowchart LR
 
 | Part | File | What it does |
 |---|---|---|
-| Entry, modes | [main.rs](../face/src/main.rs) | single instance (`Local\StarfallFace`; a second launch touches `state/starfall-open.request`), DPI awareness, starts the brain; `--pipe` and `--render <folder>` |
+| Entry, modes | [main.rs](../face/src/main.rs) | single instance (`Local\StarfallFace`; a second launch touches `state/starfall-open.request`), per-monitor DPI awareness v2 (physical pixels, like the engine that moves the pointer; system-aware if unavailable), starts the brain; `--pipe` and `--render <folder>` (PNGs of every piece, plus per-frame timings) |
 | Loop and state | [app.rs](../face/src/app.rs) | messages from the brain, mouse input, hotkeys and Esc twice, star motion, note fading, approval deadline, glow animation; one frame per screen refresh (`DwmFlush`) while anything moves, otherwise it waits on input (30 ms) |
 | Artwork | [art.rs](../face/src/art.rs) | tiny-skia port of `layered.py` and `hud.py`: the button, the four states and their label, the note, the card, the edge glow |
 | Text | [text.rs](../face/src/text.rs) | Segoe UI from `C:\Windows\Fonts` via fontdue; wrapping, drawing |
+| Pilot layer | [pilot.rs](../face/src/pilot.rs) | what Starfall does with the real pointer: the trail while it moves it, lock-on brackets and the chip, click ripple, typing, the engine's drawings, answer cards; its windows, fades and frame cost |
+| Pilot artwork | [ink.rs](../face/src/ink.rs) | trail pieces, brackets, ring, chip, ripple, drawings, the answer card's layout and look |
+| Markdown | [md.rs](../face/src/md.rs) | the answer card's subset: `#`/`##`, `-` and `1.` lists, `**bold**`, `` `code` ``, pipe tables, fences, links as words |
+| Placement | [geom.rs](../face/src/geom.rs) | the monitor under a point (work area, scale), where the chip and the answer card go: beside, never over the target or the pointer, kept on that monitor |
 | Windows | [win.rs](../face/src/win.rs) | layered windows (per-pixel alpha, `WS_EX_NOACTIVATE`, click-through except the button and card, `WDA_EXCLUDEFROMCAPTURE` unless `STARFALL_CAPTURE_OVERLAY=1`) |
 | Brain link | [brain.rs](../face/src/brain.rs) | starts `.venv\Scripts\python.exe -B desktop\starfall.py --face` (`STARFALL_PYTHON`, `STARFALL_ROOT` override), reads its lines on a thread and wakes the loop |
 | Brain side | [face_link.py](../desktop/face_link.py) | `FaceLink` (the real stdout is kept for the protocol; `print` goes to stderr), `RemoteHud` and `RemoteGlow` with the interfaces of `hud.Hud` and `glow.ControlGlow` |
@@ -429,8 +541,34 @@ Brain to face (`t`):
 | `ask` / `ask_close` | `id`, `title`, `summary`, `reason`, `voice`, `timeout_s` | the approval card; unanswered by the deadline it answers no |
 | `near` | `x`, `y` (screen pixels) | rest the star beside where Starfall acts |
 | `glow` | `on` | bloom then steady, or fade out |
-| `probe` | | the face replies `face_status` (open, state, step, note, ask, glow, star, fps) |
+| `glide`, `aim`, `act`, `typing`, `pilot_end` | as in section 2 (each message also carries `type` with the same value) | the motion layer: the pointer's trail, what it aims at and its name, the click, the typed text, the end of a run |
+| `draw` | `verb`, `args` (screen pixels: `x`/`y`, `w`/`h`, `r`, `x1`..`y2`, `pts`, relative `moves`, `width`, `speed`, `text`, `label`, `n`, `icon`), `id`, `keep`, `color` | the engine's drawing vocabulary (`box`, `circle`, `arrow`, `point`, `step`, `label`, `card`, `text`, `pen`, `marker`, `stroke`, `line`, `ellipse`, `highlight`, `erase`, `clear`) |
+| `answer` / `answer_hide` | `id`, `text` (Markdown, pipe tables), `at` [x, y] or null (beside the star), `kind` (answer/error), `keep`, `seconds` (reading time) / `id` | an answer card anywhere on screen; the same `id` is resent while it streams |
+| `probe` | | the face replies `face_status` (open, state, step, note, ask, glow, star, fps, and `pilot`: trail, aim, chip, chip_box, ripple, drawings, answer, answer_box, windows shown, `frame_ms` [average, max, frames] since the last probe) |
 | `quit` | | the face exits |
+
+The pilot layer's messages (the brain sends `t` and `type`, both the same; screen pixels are physical, as
+`GetCursorPos` gives them in a per-monitor-aware process). Usual order: `aim`, `glide`, (`typing`), `act`;
+`pilot_end` after each run.
+
+| `t` | Fields | Effect |
+|---|---|---|
+| `glide` | `to` [x, y], `ms` | Starfall starts moving the real pointer: a falling-star trail follows the real cursor (sampled each frame) until `ms` + 150 ms or until it rests on `to`; each piece fades over 0.35 s |
+| `aim` | `at`, `rect` [l, t, r, b] or null, `verb` (click, double, right, type, scroll, drag, press, open), `label` | four brackets close in on `rect` (a ring at `at` without one) and a chip "Click · Search box" sits beside it, never over the target or the pointer, on the same monitor; a new aim replaces the old; an aim with no follow-up fades after 9 s |
+| `act` | `verb`, `at` or null | a click (`click`, `double`, `right`) ripples at `at`; any act pulses the chip |
+| `typing` | `text` | the chip shows the text appearing (the last 40 characters, with a leading "…"); with no aim, a chip by the pointer |
+| `pilot_end` | | the aim, chip and trail fade |
+| `draw` | `verb` (box, highlight, circle, ellipse, arrow, line, stroke, step, label, card, text, point, erase, clear; `el_` prefixes allowed), `args` (x, y, w, h, r, x1..y2, `points`/`pts`, k/n, text, width), `id`, `keep`, `color` | each drawing is its own small window; same `id` replaces; `erase` by `id` or by a rect (x, y, w, h); `clear` removes all; without `keep` it fades after 6 s |
+| `answer` | `id`, `text` (markdown), `at` or null, `kind` (answer, error), `keep`, `seconds` | one answer card, beside `at` (or beside the star, hiding the note), sized to its content (at most 460 x 560 px at 100 %, cut with "…"); the same `id` again updates it in place; fades after `seconds` (else 12 s + 1.1 s a line) unless `keep` |
+| `answer_hide` | `id` | the card fades |
+| `pilot_demo` | `from`, `to`, `ms` | tests and demos: a glide played on a pretend pointer, so the trail draws without moving the mouse |
+
+Cost: every pilot piece is its own click-through, capture-excluded layered window sized to what it shows. The
+trail is drawn one frame's stretch at a time into a small pooled window, which afterwards only changes opacity
+(`UpdateLayeredWindow` without a bitmap); brackets close in by moving four tiny windows; text and cards are
+drawn once per change. Measured on 1920 x 1080 at 125 %: about 0.5 ms of CPU per frame while the trail runs
+(under 2 ms at most), 0 % when idle (no pilot window shown, no timer). A layer's bitmap only grows, in steps of
+64 px, so pieces of different sizes reuse it.
 
 Face to brain (`type`): `face_ready`; `toggle` (button click or a hotkey); `emergency_stop` (Esc twice);
 `face_answer` (`id`, `value`: Allow / Cancel, or false at the deadline); `face_menu` (`item`: settings, quit). When
@@ -438,7 +576,9 @@ the face closes, the brain's stdin ends and it quits; when the brain exits, the 
 
 Build and checks: `cargo build --release` and `cargo test --release` in `face/` (the GNU toolchain is pinned in
 `face/rust-toolchain.toml`; its bundled `dlltool` is not needed because windows-sys 0.59 ships import libraries),
-then `tests/check_face.py` (the brain against a fake face, the real face against a scripted brain, and the pipes).
+then `tests/check_face.py` (the brain against a fake face, the real face against a scripted brain including
+every pilot message, idle CPU and frame cost, and the pipes; `STARFALL_FACE_EXE` points it at a fresh build in
+`face\target\release`).
 
 ## Other settings and environment variables
 

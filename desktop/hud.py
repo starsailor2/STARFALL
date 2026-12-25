@@ -2,7 +2,7 @@
 
 The star shows its state, and says it in a label under it: Listening (a slow warm breath), Hearing you (rings
 that grow with your voice), Thinking (cool blue, turning, dots circling) and Working (deep orange, a spinning arc;
-"Working · 2/4" during a step plan). The note shows what was heard, the current step and short answers, then
+a checklist during a step plan). The note shows what was heard, the current step and short answers, then
 fades. Both are click-through (every click reaches what is behind them), never take focus, and never appear in
 the screenshots Starfall sends. The star flies in from the button, rests near the top right and moves near where
 Starfall is working without covering it; it does not react to your pointer. Only an approval (Allow / Cancel) is
@@ -17,6 +17,7 @@ import tkinter as tk
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 import layered
+from progress import plain_checklist
 
 BG = '#17171b'; PANEL = '#26262c'; BORDER = '#34343c'; TEXT = '#eeece8'; MUTED = '#a6a29b'; DIM = '#77746e'
 ACCENT = '#f4b47e'; BAD = '#ff7b7b'
@@ -110,7 +111,7 @@ class Hud:
         # the star
         self.star = layered.LayeredWindow(root, click_through=True)
         self.frames = {}
-        self.step = None   # "2/4" while a step plan runs: shown in the label
+        self.step = None
         size = layered.STAR_BOX  # the star's square; its label hangs below it
         self.size = size
         self.home = (self.screen_w - size - 70, int(self.screen_h * .16))
@@ -127,6 +128,7 @@ class Hud:
         self.cc = tk.Canvas(self.card, width=self.CARD_W, height=120, bg=BG, highlightthickness=0, bd=0); self.cc.pack()
         self.chips = {}
         self.styled = False
+        self.renderer = None  # the drawing overlay, made on the first drawing (the native face draws its own)
 
     # ---- lifecycle ------------------------------------------------------------------------------
     def open(self, start=None):
@@ -150,6 +152,7 @@ class Hud:
     def close(self):
         self.is_open = False
         self.star.hide(); self.note.withdraw(); self.card.withdraw()
+        if self.renderer:self.renderer.clear()
         if self.timer:self.root.after_cancel(self.timer); self.timer = None
         self.approval = None; self.note_text = ''; self.caption_text = ''
 
@@ -179,6 +182,12 @@ class Hud:
         self.say(text, 6 if not self.busy else 30)
 
     # ---- the note ------------------------------------------------------------------------------
+    def progress(self, rows):
+        self.card_done_at = None
+        self.caption_text = plain_checklist(rows)
+        self.note_label.configure(fg=TEXT)
+        self.say(self.caption_text, 30)
+
     def say(self, text, seconds):
         lines = text.splitlines()
         if len(lines) > 9:text = '\n'.join(lines[:9]) + '\n…'
@@ -204,11 +213,12 @@ class Hud:
         self.card_kind = kind; self.card_text = ''; self.card_done_at = None; self.approval = None
         self.card_rendered = None
 
-    def card_stream(self, text):
+    def card_stream(self, text, at=None):
         self.card_text = text
         self.say(plain(text), 60)
 
-    def card_done(self, text, kind='answer'):
+    def card_done(self, text, kind='answer', at=None):
+        """at: where the answer is about (screen pixels); this fallback always answers in the note."""
         self.card_kind = kind; self.card_text = text; self.card_done_at = time.monotonic()
         self.note_label.configure(fg=BAD if kind == 'error' else TEXT)
         self.say(plain(text), min(40, max(6, 3 + len(text.split()) * .3)))  # time to read, then fade
@@ -216,6 +226,32 @@ class Hud:
     def dismiss_card(self):
         self.card_done_at = None; self.card_text = ''; self.approval = None
         self.card.withdraw(); self.hide_note(); self.note_label.configure(fg=TEXT)
+
+    def answer(self, text, at=None, kind='answer', keep=False, seconds=None):
+        self.note_label.configure(fg=BAD if kind == 'error' else TEXT)
+        self.say(plain(text), seconds or 30)
+
+    def answer_hide(self):pass
+
+    # ---- the motion layer and drawings (the native face draws these; this fallback keeps it light) ------------
+    def motion(self, kind, **data):
+        """glide / aim / act / typing / pilot_end: the real pointer already shows where Starfall works. Called
+        from the worker's reader thread, so it must not touch Tk."""
+
+    def draw(self, event):
+        if self.renderer is None:
+            from overlay import Renderer
+            window = tk.Toplevel(self.root)
+            window.overrideredirect(True)
+            window.configure(bg='#010101')
+            window.attributes('-transparentcolor', '#010101')
+            window.attributes('-topmost', True)
+            canvas = tk.Canvas(window, bg='#010101', highlightthickness=0)
+            canvas.pack(fill='both', expand=True)
+            window.withdraw()
+            self.renderer = Renderer(canvas, window)
+        self.renderer.draw(event, self.screen_w, self.screen_h)
+        style(self.renderer.window, click_through=True)
 
     def ask(self, summary, reason, answer, timeout_s=55, title='Allow this action?', voice=True):
         """The one clickable thing: Allow / Cancel, beside the star. answer(bool) is called once."""
@@ -303,11 +339,10 @@ class Hud:
         state = self.state if self.state in layered.STATES else 'idle'
         if self.muted:state = 'idle'
         level = min(3, self.level * 4 // 100) * 33 if state == 'hearing' else 0   # 4 loudness steps
-        label = f"{layered.STATES[state][1]} · {self.step}" if state in ('thinking', 'working') and self.step else None
-        key = (state, self.phase % self.FRAMES, level, label)
+        key = (state, self.phase % self.FRAMES, level)
         frame = self.frames.get(key)
         if frame is None:
-            frame = self.frames[key] = layered.Frame(layered.presence(state, key[1], self.FRAMES, level, label))
+            frame = self.frames[key] = layered.Frame(layered.presence(state, key[1], self.FRAMES, level))
             while len(self.frames) > self.FRAME_CACHE:self.frames.pop(next(iter(self.frames))).close()
         self.star.show(frame, self.pos[0] - layered.STAR_X, self.pos[1])
 

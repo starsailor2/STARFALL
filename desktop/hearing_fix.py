@@ -12,7 +12,7 @@ WAKE = re.compile(r"^\s*(hey[\s,]+)?(?:(star\s*fall|staff\s*fall|start\s*fall|st
 # "Start for…" and "Staff on…" are ordinary words too: they count as "Starfall" only before something said to it.
 ADDRESSED = re.compile(r"^(?:yes|no|yeah|nope|ok|okay|open|close|search|play|go|switch|show|check|find|stop|cancel|confirm|"
                        r"what|what's|how|where|who|when|why|can|could|scroll|type|turn|write|send|take|new|zoom|copy|paste|"
-                       r"click|read|tell|explain|launch|start|help|please)\b", re.I)
+                       r"click|read|tell|explain|launch|start|help|please|remember|run|review)\b", re.I)
 # Sound-alikes too far from the name for fuzzy matching.
 ALIASES = {'mr b': 'MrBeast', 'mr b s': 'MrBeast\'s', 'mr bee': 'MrBeast', 'mr bees': 'MrBeast\'s', 'mister b': 'MrBeast',
            'mr beast s': 'MrBeast\'s', 'mister beast s': 'MrBeast\'s', 'linking': 'LinkedIn', 'vs port': 'VS Code', 'vs pod': 'VS Code', 'vs court': 'VS Code', 'vs cord': 'VS Code', 'vs cold': 'VS Code',

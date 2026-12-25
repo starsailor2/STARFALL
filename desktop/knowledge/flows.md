@@ -21,6 +21,9 @@ step of the flow.
 ## B. Chrome tabs and pages
 - Open a site: `open "<site>"`. When a tab for that site is already open, this switches to that tab instead of
   opening another one.
+- In a plan of several steps: `open "<site>"` and Google searches load in the tab the plan opened first, so the
+  plan keeps to one tab. Never `press control+t` or click + to go to another site; never click between tabs to find
+  the page the last step left.
 - New tab: click the + after the last tab (or `press control+t` when the tab strip is not visible).
 - Close this tab / the X tab: click that tab's × (rest the pointer on the tab; the × appears).
 - Switch to the tab showing X: click that tab.
@@ -75,6 +78,10 @@ step of the flow.
 ## G. Shopping sites (Amazon, Flipkart)
 1. `open "Amazon"` (or Flipkart). 2. Click the site's search box at the top, `type "<item>"`, `press return`.
 3. Read the first few results (name, price, rating) and `answer` with them, or click the one the user names.
+- Compare a price on two sites:
+  1. `open "Amazon"`, search the item in Amazon's own search box, `note` the name and price of the first real result.
+  2. `open "Flipkart"` (it loads in the same tab), search it in Flipkart's search box, `note` its name and price.
+  3. Answer with both prices side by side.
 Never add to cart, buy or enter payment details without asking first.
 
 ## H. File Explorer

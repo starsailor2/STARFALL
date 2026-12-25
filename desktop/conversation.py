@@ -7,7 +7,6 @@ reply can never become a computer action. Any tool or approval request is
 denied and stops the reply.
 """
 import asyncio
-import queue
 import re
 import time
 from freefall.commands import parse_line
@@ -162,13 +161,17 @@ async def chat_turn(req,providers,emit):
         if now-state['sent']>=.06:
             state['sent']=now;emit('chat_partial',text=value)
     failures=[]
+    if req.get('compose'):  # the answer at the end of a reading plan, written from its notes
+        from planner import COMPOSE_INSTRUCTIONS
+        instructions=COMPOSE_INSTRUCTIONS+TEXT_REPLY
+    else:instructions=INSTRUCTIONS+TEXT_REPLY
     for index,provider in enumerate(providers):
         name=getattr(provider,'name','model')
         try:
             if isinstance(provider,chatgpt.ChatGPTProvider):
-                text=await stream_codex_text(provider,build_messages(req,INSTRUCTIONS+TEXT_REPLY),images,on_text)
+                text=await stream_codex_text(provider,build_messages(req,instructions),images,on_text)
             else:
-                text=await stream_provider_text(provider,build_messages(req,INSTRUCTIONS+TEXT_REPLY),images,on_text)
+                text=await stream_provider_text(provider,build_messages(req,instructions),images,on_text)
             if not text:raise RuntimeError('The model returned no chat response')
             emit('result',status='done',summary=text,provider=name,fallback_from=failures,
                  first_text_s=state['first'],total_s=round(time.monotonic()-started,2))
@@ -185,26 +188,6 @@ async def chat_turn(req,providers,emit):
                 return
             failures.append(f'{describe(name)} ({friendly_error(exc)[:140]})')
             emit('status',text=f'{describe(name)} unavailable, asking {describe(providers[index+1].name)}')
-
-
-async def run_chat(req,cfg,emit,inbox):
-    """One-shot chat in a dedicated worker process (also used by tests)."""
-    specs=req.get('providers') or [req.get('provider') or cfg.provider]
-    job=asyncio.create_task(chat_turn(req,[get_provider(spec,cfg) for spec in specs],emit))
-    async def control():
-        while not job.done():
-            try:msg=inbox.get_nowait()
-            except queue.Empty:
-                await asyncio.sleep(.03);continue
-            if msg.get('type')=='stop':job.cancel();return
-    controls=asyncio.create_task(control())
-    try:await job
-    except asyncio.CancelledError:pass
-    finally:
-        controls.cancel()
-        await asyncio.gather(controls,return_exceptions=True)
-        await chatgpt.close_all()
-        await aclose_all()
 
 
 async def serve_chat(cfg,emit,inbox):
@@ -226,18 +209,34 @@ async def serve_chat(cfg,emit,inbox):
         try:
             if name not in providers:providers[name]=get_provider(name,cfg)
             result=await classify(providers[name],msg.get('text',''),msg.get('context',''),timeout=7)
-            emit('intent',req=rid,ms=round((time.monotonic()-t)*1000),for_me=result['for_me'],route=result['kind'],request=result['request'],timing=result['timing'],depth=result['depth'],steps=result['steps'])
+            emit('intent',req=rid,ms=round((time.monotonic()-t)*1000),for_me=result['for_me'],route=result['kind'],request=result['request'],timing=result['timing'],depth=result['depth'],steps=result['steps'],report=result['report'])
         except Exception as exc:
             emit('intent',req=rid,error=str(exc)[:200],ms=round((time.monotonic()-t)*1000))
+    async def repair(msg):
+        """A plan step failed after its retry: the fast model, shown the screen, writes the remaining steps or gives up."""
+        from intent import replan
+        rid=msg.get('req');t=time.monotonic();name=msg.get('provider','chatgpt:default')
+        try:
+            if name not in providers:providers[name]=get_provider(name,cfg)
+            images=[await capture_screen(emit)] if msg.get('share_screen') else []
+            result=await replan(providers[name],msg.get('text',''),images,int(msg.get('limit') or 6),timeout=20)
+            emit('replan',req=rid,ms=round((time.monotonic()-t)*1000),**result)
+        except Exception as exc:
+            emit('replan',req=rid,error=friendly_error(exc)[:200],ms=round((time.monotonic()-t)*1000))
+    async def cool():
+        """The session ended: stop the Codex app-servers (about 60 MB each) until a session needs them again.
+        API connections are kept; a reply still running keeps its app-server."""
+        if current[1] and not current[1].done():await asyncio.gather(current[1],return_exceptions=True)
+        if current[1] is None or current[1].done():await chatgpt.close_all()
     try:
         while True:
-            try:msg=inbox.get_nowait()
-            except queue.Empty:
-                await asyncio.sleep(.02);continue
+            msg=await asyncio.to_thread(inbox.get)  # sleeps until a message (EOF sends shutdown): no idle polling
             kind=msg.get('type')
             if kind=='shutdown':break
             if kind=='warm':asyncio.create_task(warm(msg.get('provider','chatgpt:default')))
+            elif kind=='cool':asyncio.create_task(cool())
             elif kind=='intent':asyncio.create_task(understand(msg))
+            elif kind=='replan':asyncio.create_task(repair(msg))
             elif kind=='stop':
                 if current[1] and not current[1].done() and msg.get('req') in (None,current[0]):current[1].cancel()
             elif kind=='chat':

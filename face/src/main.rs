@@ -10,6 +10,10 @@
 mod app;
 mod art;
 mod brain;
+mod geom;
+mod ink;
+mod md;
+mod pilot;
 mod render;
 mod text;
 mod win;
@@ -18,7 +22,10 @@ use std::path::PathBuf;
 
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows_sys::Win32::System::Threading::CreateMutexW;
-use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, GetDpiForSystem, SetProcessDpiAwarenessContext};
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, GetDpiForSystem,
+    SetProcessDpiAwarenessContext,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};
 
 fn wide(s: &str) -> Vec<u16> {
@@ -46,7 +53,11 @@ fn main() {
         render::run(std::path::Path::new(folder)).expect("render");
         return;
     }
-    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) };
+    // Physical pixels on every monitor, like the engine that moves the pointer and reports targets
+    // (freefall/_win32.py asks for per-monitor v2 too), so a target's coordinates land where they should.
+    if unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } == 0 {
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) };
+    }
     let dpi = unsafe { GetDpiForSystem() }.max(96);
     let link = if args.iter().any(|a| a == "--pipe") {
         brain::Link::pipe()

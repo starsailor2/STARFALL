@@ -6,11 +6,6 @@ class Caps(ctypes.Structure):
               ('name',wintypes.WCHAR*32),('formats',wintypes.DWORD),
               ('channels',wintypes.WORD),('reserved',wintypes.WORD)]
 
-class OutCaps(ctypes.Structure):
-    _fields_=[('mid',wintypes.WORD),('pid',wintypes.WORD),('version',wintypes.DWORD),
-              ('name',wintypes.WCHAR*32),('formats',wintypes.DWORD),('channels',wintypes.WORD),
-              ('reserved',wintypes.WORD),('support',wintypes.DWORD)]
-
 WAVE_MAPPER=0xFFFFFFFF
 DRVM_MAPPER_PREFERRED_GET=0x2015
 
@@ -40,8 +35,3 @@ def default_input_name():
     api.waveInMessage.argtypes=[wintypes.HANDLE,wintypes.UINT,ctypes.c_void_p,ctypes.c_void_p]
     return _preferred(api.waveInMessage,api.waveInGetDevCapsW,Caps)
 
-
-def default_output_name():
-    api=ctypes.windll.winmm
-    api.waveOutMessage.argtypes=[wintypes.HANDLE,wintypes.UINT,ctypes.c_void_p,ctypes.c_void_p]
-    return _preferred(api.waveOutMessage,api.waveOutGetDevCapsW,OutCaps)

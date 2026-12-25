@@ -15,6 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::art::{self, Button, Side, State};
 use crate::brain::{Link, WAKE};
+use crate::pilot::Pilot;
 use crate::text::Fonts;
 use crate::win::{self, Input, Layer, Which};
 
@@ -47,6 +48,7 @@ pub struct App {
     button: Layer,
     button_xy: (i32, i32),
     button_state: Button,
+    standby: bool,
     hover: bool,
     press: Option<Press>,
     last_toggle: Instant,
@@ -72,6 +74,8 @@ pub struct App {
     // the approval card
     card: Layer,
     ask: Option<Ask>,
+    // the pilot layer: trail, aim and chip, ripple, drawings, answer cards
+    pilot: Pilot,
     // the glow round the screen
     edges: Vec<(Layer, Side)>,
     glow: f32,
@@ -101,6 +105,16 @@ fn cursor() -> (i32, i32) {
     (p.x, p.y)
 }
 
+/// Where a panel goes beside the star: to its left if there is room, else to its right; kept on screen.
+fn beside_star(pos: (f32, f32), sw: i32, sh: i32, w: i32, h: i32) -> (i32, i32) {
+    let (x, y) = (pos.0 as i32, pos.1 as i32);
+    let clear = 34; // the label under the star is wider than the star
+    let left = x - w - 6 - clear;
+    let px = if left >= 8 { left } else { x + art::STAR_BOX + 6 + clear };
+    let py = (y + 4).min(sh - h - 56).max(8);
+    (px.clamp(8, (sw - w - 8).max(8)), py)
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -114,11 +128,11 @@ impl App {
             link, fonts: Fonts::load(), dpi, sw, sh, started: now, quit: false,
             button: Layer::new(Which::Button, false),
             button_xy: (sw - art::BUTTON as i32 - 22, sh - art::BUTTON as i32 - 66),
-            button_state: Button::Idle, hover: false, press: None, last_toggle: now - Duration::from_secs(1),
+            button_state: Button::Idle, standby: false, hover: false, press: None, last_toggle: now - Duration::from_secs(1),
             star: Layer::new(Which::Star, true), open: false, state: State::Idle, step: None, voice: 0.0,
             voice_target: 0.0, pos: home, goal: home, home, motion: None, busy: false, work_until: None, pill: None,
             note: Layer::new(Which::Note, true), note_text: String::new(), note_until: now, note_hold: false,
-            card: Layer::new(Which::Card, false), ask: None,
+            card: Layer::new(Which::Card, false), ask: None, pilot: Pilot::new(),
             edges: Vec::new(), glow: 0.0, glow_anim: None,
             esc_down: false, last_esc: None, frames: 0, fps: 0, fps_at: now, raised_at: now,
         };
@@ -146,8 +160,11 @@ impl App {
         unsafe {
             let menu = CreatePopupMenu();
             let start = wide(if self.open { "Stop" } else { "Start" });
-            let (settings, quit) = (wide("Settings"), wide("Quit Starfall"));
+            let (memory, settings, quit) = (wide("Memory"), wide("Settings"), wide("Quit Starfall"));
             AppendMenuW(menu, MF_STRING, 1, start.as_ptr());
+            let mic = wide(if self.standby { "Pause idle listening" } else { "Enable idle listening" });
+            AppendMenuW(menu, MF_STRING, 5, mic.as_ptr());
+            AppendMenuW(menu, MF_STRING, 4, memory.as_ptr());
             AppendMenuW(menu, MF_STRING, 2, settings.as_ptr());
             AppendMenuW(menu, MF_SEPARATOR, 0, null_mut());
             AppendMenuW(menu, MF_STRING, 3, quit.as_ptr());
@@ -159,10 +176,12 @@ impl App {
             DestroyMenu(menu);
             match chosen {
                 1 => self.toggle(),
-                2 => {
+                5 => self.send(json!({"type": "face_menu", "item": "standby"})),
+                2 | 4 => {
                     // the settings window is the brain's: let it come to the front
                     AllowSetForegroundWindow(self.link.brain_pid().unwrap_or(ASFW_ANY));
-                    self.send(json!({"type": "face_menu", "item": "settings"}));
+                    let item = if chosen == 4 { "memory" } else { "settings" };
+                    self.send(json!({"type": "face_menu", "item": item}));
                 }
                 3 => self.send(json!({"type": "face_menu", "item": "quit"})),
                 _ => {}
@@ -190,21 +209,12 @@ impl App {
         self.glide(self.home.0, self.home.1, 0.35);
     }
 
-    /// Where a panel goes beside the star: to its left if there is room, else to its right; kept on screen.
     fn beside(&self, w: i32, h: i32) -> (i32, i32) {
-        let (x, y) = (self.pos.0 as i32, self.pos.1 as i32);
-        let clear = 34; // the label under the star is wider than the star
-        let left = x - w - 6 - clear;
-        let px = if left >= 8 { left } else { x + art::STAR_BOX + 6 + clear };
-        let py = (y + 4).min(self.sh - h - 56).max(8);
-        (px, py)
+        beside_star(self.pos, self.sw, self.sh, w, h)
     }
 
     fn label(&mut self) -> &Pixmap {
-        let text = match (&self.step, self.state) {
-            (Some(step), State::Thinking | State::Working) => format!("{} · {step}", self.state.label()),
-            _ => self.state.label().to_string(),
-        };
+        let text = self.state.label().to_string();
         let stale = !matches!(&self.pill, Some((t, s, _)) if *t == text && *s == self.state);
         if stale {
             let pm = art::label_pill(&mut self.fonts, &text, self.state.colour());
@@ -286,7 +296,8 @@ impl App {
                     let (dx, dy) = (cx - press.cursor.0, cy - press.cursor.1);
                     if dx.abs().max(dy.abs()) > 4 { press.moved = true; }
                     if press.moved {
-                        self.button_xy = (press.from.0 + dx, press.from.1 + dy);
+                        self.button_xy = ((press.from.0 + dx).clamp(0, self.sw - art::BUTTON as i32),
+                                          (press.from.1 + dy).clamp(0, self.sh - art::BUTTON as i32));
                         self.draw_button();
                     }
                 } else if !self.hover {
@@ -333,9 +344,20 @@ impl App {
     fn message(&mut self, m: Value) {
         let now = Instant::now();
         let s = |key: &str| m.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-        match m.get("t").and_then(Value::as_str).unwrap_or("") {
+        let kind = m.get("t").or_else(|| m.get("type")).and_then(Value::as_str).unwrap_or("").to_string();
+        if kind == "answer" && m.get("at").is_none_or(Value::is_null) {
+            // an answer beside the star takes the note's place
+            self.note.hide();
+            self.note_text.clear();
+        }
+        let (pos, sw, sh) = (self.pos, self.sw, self.sh);
+        let star = move |w: i32, h: i32| beside_star(pos, sw, sh, w, h);
+        if self.pilot.message(&kind, &m, &mut self.fonts, cursor(), &star) { return; }
+        match kind.as_str() {
             "button" => {
+                self.standby = m.get("standby").and_then(Value::as_bool).unwrap_or(false);
                 self.button_state = match s("state").as_str() {
+                    "standby" => Button::Standby,
                     "listening" => Button::Listening, "working" => Button::Working, _ => Button::Idle,
                 };
                 self.draw_button();
@@ -359,6 +381,7 @@ impl App {
                 self.note_text.clear();
                 self.ask = None;
                 self.card.hide();
+                self.pilot.fade_all();
             }
             "state" => {
                 self.state = State::parse(&s("state"));
@@ -378,7 +401,13 @@ impl App {
                 let seconds = m.get("seconds").and_then(Value::as_f64).unwrap_or(6.0);
                 self.note_until = now + Duration::from_secs_f64(seconds.max(0.5));
                 let error = m.get("error").and_then(Value::as_bool).unwrap_or(false);
-                let pm = art::note(&mut self.fonts, &self.note_text, error, self.dpi);
+                let rows: Vec<_> = m.get("rows").and_then(Value::as_array).into_iter().flatten()
+                    .filter_map(|row| Some((row.get(0)?.as_str()?, row.get(1)?.as_str()?))).collect();
+                let pm = if rows.is_empty() {
+                    art::note(&mut self.fonts, &self.note_text, error, self.dpi)
+                } else {
+                    art::timeline(&mut self.fonts, &rows, self.dpi)
+                };
                 self.note.set(&pm);
                 if self.open {
                     let (x, y) = self.beside(self.note.w, self.note.h);
@@ -420,13 +449,18 @@ impl App {
                     self.glow_to(vec![(0.0, self.glow), (0.35, 0.0)]);
                 }
             }
-            "probe" => self.send(json!({
+            "probe" => {
+                let pilot = self.pilot.status();
+                self.send(json!({
                 "type": "face_status", "open": self.open, "state": self.state.name(), "step": self.step,
                 "note": if self.note.visible { Some(self.note_text.clone()) } else { None },
                 "ask": self.ask.as_ref().map(|a| a.id), "glow": self.glow.round() as i32,
                 "star": [self.pos.0.round() as i32, self.pos.1.round() as i32], "fps": self.fps,
                 "button": [self.button_xy.0, self.button_xy.1],
-            })),
+                "mic_badge": self.button_state == Button::Standby,
+                "pilot": pilot,
+            }))
+            }
             "quit" | "brain_exit" => self.quit = true,
             _ => {}
         }
@@ -436,6 +470,7 @@ impl App {
     fn frame(&mut self) -> bool {
         let now = Instant::now();
         let mut animating = self.glow_tick(now);
+        animating |= self.pilot.tick(&mut self.fonts, now, cursor());
         if self.open {
             if !self.busy && self.work_until.is_some_and(|t| now > t) {
                 self.work_until = None;
@@ -478,6 +513,7 @@ impl App {
         }
         if now.duration_since(self.raised_at) > Duration::from_secs(2) {
             self.raised_at = now;
+            self.pilot.raise(); // first, so the approval card stays on top of everything
             for layer in [&self.button, &self.star, &self.note, &self.card] { layer.raise(); }
         }
         self.frames += 1;

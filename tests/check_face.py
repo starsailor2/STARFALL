@@ -4,9 +4,11 @@
 
 1. The brain in face mode: the real app with a fake face that records what it is told (no windows).
 2. The real face in --pipe mode: this script plays the brain, sends what to show and reads the face's status
-   (the star, note, approval card and glow appear on screen for a few seconds; nothing moves the mouse).
+   (the star, note, approval card, glow and the pilot layer - trail, aim chip, ripple, typing, drawings and an
+   answer card - appear on screen for a few seconds; nothing moves the mouse or takes focus).
 """
 import json
+import os
 from pathlib import Path
 import queue
 import subprocess
@@ -16,7 +18,7 @@ import threading
 import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'desktop'))
-FACE = ROOT / 'desktop' / 'starfall-face.exe'
+FACE = Path(os.environ.get('STARFALL_FACE_EXE') or ROOT / 'desktop' / 'starfall-face.exe')  # a fresh build: face\target\release
 results = {}
 
 
@@ -52,7 +54,7 @@ def brain():
             ui.handle({'type': 'toggle'}); pump(.1)
             check('click_opens_from_the_button', {'t': 'open', 'from_button': True} in face.sent, face.sent[:4])
             check('glow_blooms', {'t': 'glow', 'on': True} in face.sent)
-            check('button_lights_up', {'t': 'button', 'state': 'listening'} in face.sent)
+            check('button_lights_up', face.of('button')[-1]['state'] == 'listening')
             check('getting_ready_first', face.of('state') and face.of('state')[0]['state'] == 'ready', face.of('state'))
             ui.handle({'type': 'ready', 'ms': 1, 'voiceprint': False}); pump(1.0)
             check('then_listening', ui.hud.state == 'listening' and face.of('state')[-1]['state'] == 'listening')
@@ -105,6 +107,8 @@ def face():
         check('face_says_ready', first.get('type') == 'face_ready', first)
         idle = status()
         check('only_the_button_at_start', idle.get('open') is False and idle.get('button'), idle)
+        send({'t': 'button', 'state': 'standby', 'standby': True})
+        check('idle_microphone_badge', status().get('mic_badge'))
         send({'t': 'button', 'state': 'listening'}); send({'t': 'glow', 'on': True})
         send({'t': 'open', 'from_button': True}); send({'t': 'state', 'state': 'ready', 'step': None})
         time.sleep(.3)
@@ -120,7 +124,9 @@ def face():
         send({'t': 'state', 'state': 'working', 'step': '2/4'})
         working = status()
         check('working_with_step', working.get('state') == 'working' and working.get('step') == '2/4', working)
-        send({'t': 'note', 'text': 'Step 2/4 · Click YouTube\'s search box', 'seconds': 0.6, 'error': False, 'hold': False})
+        send({'t': 'note', 'text': 'Click the search box', 'seconds': 0.6,
+              'rows': [['done', 'Open Chrome'], ['current', 'Click the search box'],
+                       ['pending', 'Enter the search'], ['pending', 'Open the results']]})
         check('note_shown', 'search box' in (status().get('note') or ''))
         time.sleep(1.6)
         check('note_fades_when_read', status().get('note') is None)
@@ -134,13 +140,110 @@ def face():
             except queue.Empty:continue
             if reply.get('type') == 'face_answer':answer = reply
         check('unanswered_approval_says_no', answer == {'type': 'face_answer', 'id': 7, 'value': False}, answer)
+        pilot(send, status)
         send({'t': 'close'}); send({'t': 'glow', 'on': False}); time.sleep(.6)
         closed = status()
         check('close_and_glow_fades', closed.get('open') is False and closed.get('glow') == 0, closed)
+        check('pilot_layer_gone_when_closed', closed.get('pilot', {}).get('windows') == 0, closed.get('pilot'))
+        cpu = cpu_seconds(proc, 3.0)
+        print(f'      idle face: {cpu / 3.0 * 100:.2f} % of one core over 3 s')
+        check('idle_costs_nothing', cpu / 3.0 < 0.01, cpu)
         send({'t': 'quit'})
         check('quits_when_told', proc.wait(timeout=5) == 0)
     finally:
         if proc.poll() is None:proc.kill()
+
+
+def cpu_seconds(proc, seconds):
+    """CPU time (user + kernel) the process spends over the next `seconds`."""
+    import ctypes
+    from ctypes import wintypes
+    def used():
+        times = [wintypes.FILETIME() for _ in range(4)]
+        ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(proc._handle), *[ctypes.byref(t) for t in times])
+        return sum((t.dwHighDateTime << 32 | t.dwLowDateTime) for t in times[2:]) / 1e7
+    start = used(); time.sleep(seconds); return used() - start
+
+
+def overlaps(a, b):
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
+def pilot(send, status):
+    """The pilot layer: every new message once, in the brain's real order (aim -> glide -> typing -> act)."""
+    def p():return status().get('pilot', {})
+    def both(m):send({'t': m['type'], **m})  # the brain sends both "t" and "type"
+    rect = [700, 420, 1100, 468]
+    both({'type': 'aim', 'at': [900, 444], 'rect': rect, 'verb': 'click', 'label': 'Search box'})
+    time.sleep(.4)
+    aimed = p()
+    check('aim_chip_names_the_action', aimed.get('chip') == 'Click · Search box', aimed)
+    box = aimed.get('chip_box') or [0, 0, 0, 0]
+    m = 8  # the chip's picture has room round the pill for its pulse
+    chip = [box[0] + m, box[1] + m, box[0] + box[2] - m, box[1] + box[3] - m]
+    check('chip_beside_not_on_the_target', box[2] and not overlaps(chip, rect), (chip, rect))
+    check('chip_clear_of_the_pointer', box[2] and not overlaps(chip, [896, 440, 930, 485]), chip)
+    both({'type': 'glide', 'to': [900, 444], 'ms': 300})
+    check('glide_starts_a_trail', p().get('trail') is True)
+    time.sleep(1.0)
+    check('trail_ends_after_the_glide', p().get('trail') is False)
+    both({'type': 'typing', 'text': 'airpods pro'})
+    time.sleep(.6)
+    check('typing_shows_in_the_chip', p().get('chip') == 'Type · airpods pro', p().get('chip'))
+    both({'type': 'act', 'verb': 'type', 'at': None})
+    both({'type': 'act', 'verb': 'click', 'at': [900, 444]})
+    check('click_ripples', p().get('ripple') is True)
+    time.sleep(.8)
+    check('ripple_ends', p().get('ripple') is False)
+    # the trail on a pretend pointer: real windows, the mouse stays where it is
+    status()  # reset the frame figures
+    both({'type': 'pilot_demo', 'from': [200, 950], 'to': [1750, 150], 'ms': 450})
+    time.sleep(.25)
+    mid = p()
+    check('trail_draws_behind_the_pointer', mid.get('trail_pieces', 0) >= 5, mid)
+    time.sleep(1.4)
+    cost = p().get('frame_ms', [0, 0, 0])
+    print(f'      pilot frames: {cost[0]:.3f} ms average, {cost[1]:.3f} ms at most, {cost[2]} frames (trail on 1080p)')
+    check('pilot_frame_under_2ms', 0 < cost[0] < 2.0 and cost[2] > 20, cost)
+    both({'type': 'pilot_end'})
+    time.sleep(.5)
+    check('pilot_end_fades_aim', p().get('aim') is None and p().get('chip') is None, p())
+    # drawings
+    for verb, args, ident in [('box', {'x': 300, 'y': 300, 'w': 260, 'h': 120, 'text': 'Cheapest'}, 'b1'),
+                              ('arrow', {'x1': 200, 'y1': 600, 'x2': 300, 'y2': 430}, 'a1'),
+                              ('step', {'x': 280, 'y': 280, 'k': 1}, 's1'),
+                              ('label', {'x': 600, 'y': 300, 'text': 'Free delivery'}, 'l1'),
+                              ('point', {'x': 700, 'y': 600, 'text': 'here'}, 'p1')]:
+        both({'type': 'draw', 'verb': verb, 'args': args, 'id': ident, 'keep': True, 'color': None})
+    time.sleep(.3)
+    check('drawings_shown', sorted(p().get('drawings', [])) == ['a1', 'b1', 'l1', 'p1', 's1'], p().get('drawings'))
+    both({'type': 'draw', 'verb': 'box', 'args': {'x': 320, 'y': 320, 'w': 100, 'h': 50}, 'id': 'b1', 'keep': True, 'color': '#7fd1ff'})
+    time.sleep(.1)
+    check('same_id_replaces', p().get('drawings', []).count('b1') == 1)
+    both({'type': 'draw', 'verb': 'erase', 'args': {'id': 'a1'}, 'id': 'a1', 'keep': False, 'color': None})
+    both({'type': 'draw', 'verb': 'erase', 'args': {'x': 590, 'y': 290, 'w': 30, 'h': 30}, 'id': None, 'keep': False, 'color': None})
+    time.sleep(.1)
+    check('erase_by_id_and_by_rect', sorted(p().get('drawings', [])) == ['b1', 'p1', 's1'], p().get('drawings'))
+    both({'type': 'draw', 'verb': 'clear', 'args': {}, 'id': None, 'keep': False, 'color': None})
+    time.sleep(.5)
+    check('clear_removes_drawings', p().get('drawings') == [], p().get('drawings'))
+    # an answer card with a table, beside a point; then the same id again with more text
+    text = '## AirPods Pro\n| Store | Price |\n|---|---|\n| Flipkart | ₹19,999 |\n| Amazon | ₹20,499 |\n| Croma | ₹21,900 |'
+    both({'type': 'answer', 'id': 'ans-1', 'text': text, 'at': [900, 500], 'kind': 'answer', 'keep': False, 'seconds': 20})
+    time.sleep(.3)
+    first = p()
+    card = first.get('answer_box') or [0, 0, 0, 0]
+    check('answer_card_shown', first.get('answer') == 'ans-1', first)
+    check('answer_beside_the_point', card[2] and not overlaps([card[0] + 12, card[1] + 12, card[0] + card[2] - 12, card[1] + card[3] - 12], [896, 496, 930, 540]), card)
+    both({'type': 'answer', 'id': 'ans-1', 'text': text + '\n- Prices include GST', 'at': [900, 500], 'kind': 'answer', 'keep': False, 'seconds': 20})
+    time.sleep(.2)
+    grown = p().get('answer_box') or [0, 0, 0, 0]
+    check('streamed_answer_updates_in_place', grown[:2] == card[:2] and grown[3] > card[3], (card, grown))
+    both({'type': 'answer_hide', 'id': 'ans-1'})
+    time.sleep(.5)
+    check('answer_hides', p().get('answer') is None and p().get('answer_box') is None, p())
+    time.sleep(.3)
+    check('nothing_left_on_screen', p().get('windows') == 0, p())
 
 
 def link():

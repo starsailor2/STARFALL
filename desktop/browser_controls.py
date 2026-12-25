@@ -78,15 +78,23 @@ class BrowserBridge:
         self.cached = (key, known)
         return known
 
+    async def _connect(self):
+        if self.proc is None or self.proc.returncode is not None:
+            self.proc = await asyncio.create_subprocess_exec(str(BRIDGE),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+
+    async def warm(self):
+        """Start the .NET helper without reading any window or retaining a target."""
+        async with self.lock:
+            try:await self._connect()
+            except OSError:pass  # retry on demand and show the normal error then
+
     async def exchange(self, message, timeout=1.7):
         async with self.lock:
-            if self.proc is None or self.proc.returncode is not None:
-                try:
-                    self.proc = await asyncio.create_subprocess_exec(str(BRIDGE),
-                        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
-                except OSError:
-                    return {'ok':False,'error':'Browser accessibility helper is unavailable.'}
+            try:await self._connect()
+            except OSError:
+                return {'ok':False,'error':'Browser accessibility helper is unavailable.'}
             try:
                 async with asyncio.timeout(timeout):
                     self.proc.stdin.write((json.dumps(message)+'\n').encode())
@@ -107,6 +115,17 @@ class BrowserBridge:
     async def focused(self):
         """The element with keyboard focus: name, role, control type, automation id."""
         response = await self.exchange({'op': 'focused', 'hwnd': 0})
+        return response if response.get('ok') else None
+
+    async def window(self, hwnd, limit=250, texts=15):
+        """Any window's named controls (name, kind, rect, state) and short texts, in one cached UIA read.
+        Starfall's own windows come back unavailable."""
+        response = await self.exchange({'op': 'window', 'hwnd': hwnd or 0, 'limit': limit, 'texts': texts}, timeout=2.5)
+        return response if response.get('ok') else None
+
+    async def ocr(self, hwnd, scale=1):
+        """The words on a window as the screen shows it, by Windows' own OCR: lines with word boxes, screen pixels."""
+        response = await self.exchange({'op': 'ocr', 'hwnd': hwnd or 0, 'scale': scale}, timeout=3.0)
         return response if response.get('ok') else None
 
     async def close(self, *, kill=False):

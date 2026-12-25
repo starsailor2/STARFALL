@@ -15,8 +15,8 @@ pub const BG: Rgb = [23, 23, 27];
 pub const PANEL: Rgb = [38, 38, 44];
 pub const BORDER: Rgb = [52, 52, 60];
 pub const TEXT: Rgb = [238, 236, 232];
-pub const MUTED: Rgb = [166, 162, 155];
-pub const DIM: Rgb = [119, 116, 110];
+pub const MUTED: Rgb = [194, 193, 203];
+pub const DIM: Rgb = [171, 169, 181];
 pub const BAD: Rgb = [255, 123, 123];
 
 pub const PRESENCE_W: u32 = 150; // the floating star's window: the star on top, its label below
@@ -65,25 +65,25 @@ impl State {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Button { Idle, Listening, Working }
+pub enum Button { Idle, Standby, Listening, Working }
 
-fn paint(rgb: Rgb, alpha: u8) -> Paint<'static> {
+pub fn paint(rgb: Rgb, alpha: u8) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color_rgba8(rgb[0], rgb[1], rgb[2], alpha);
     p.anti_alias = true;
     p
 }
 
-fn fill(pm: &mut Pixmap, path: &Path, rgb: Rgb, alpha: u8) {
+pub fn fill(pm: &mut Pixmap, path: &Path, rgb: Rgb, alpha: u8) {
     pm.fill_path(path, &paint(rgb, alpha), FillRule::Winding, Transform::identity(), None);
 }
 
-fn stroke(pm: &mut Pixmap, path: &Path, rgb: Rgb, alpha: u8, width: f32) {
+pub fn stroke(pm: &mut Pixmap, path: &Path, rgb: Rgb, alpha: u8, width: f32) {
     let s = Stroke { width, line_cap: LineCap::Butt, ..Stroke::default() };
     pm.stroke_path(path, &paint(rgb, alpha), &s, Transform::identity(), None);
 }
 
-fn circle(cx: f32, cy: f32, r: f32) -> Path {
+pub fn circle(cx: f32, cy: f32, r: f32) -> Path {
     PathBuilder::from_circle(cx, cy, r.max(0.1)).unwrap()
 }
 
@@ -168,12 +168,22 @@ pub fn blur(pm: &mut Pixmap, r: usize) {
     }
 }
 
-fn layer(pm: &mut Pixmap, top: &Pixmap, x: i32, y: i32) {
+pub fn layer(pm: &mut Pixmap, top: &Pixmap, x: i32, y: i32) {
     pm.draw_pixmap(x, y, top.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
 }
 
 /// The button at the bottom right: dark disc with the sparkle; a warm ring while a session is on.
 pub fn button(state: Button, hover: bool) -> Pixmap {
+    if state == Button::Standby {
+        let mut pm = button(Button::Idle, hover);
+        let (x, y) = (54.0, 54.0);
+        fill(&mut pm, &circle(x, y, 13.0), BG, 255);
+        fill(&mut pm, &circle(x, y, 11.0), [138, 230, 196], 255);
+        fill(&mut pm, &rounded(x - 2.5, y - 7.0, 5.0, 9.0, 2.5), BG, 255);
+        stroke(&mut pm, &arc(x, y - 1.0, 5.0, 0.0, 180.0), BG, 255, 1.6);
+        fill(&mut pm, &rounded(x - 0.8, y + 3.5, 1.6, 4.0, 0.8), BG, 255);
+        return pm;
+    }
     let (s, pad) = (58.0, 6.0);
     let mut pm = Pixmap::new(BUTTON, BUTTON).unwrap();
     let mut shadow = Pixmap::new(BUTTON, BUTTON).unwrap();
@@ -182,17 +192,24 @@ pub fn button(state: Button, hover: bool) -> Pixmap {
     layer(&mut pm, &shadow, 0, 0);
     let c = pad + s / 2.0;
     fill(&mut pm, &circle(c, c, s / 2.0), if hover { [34, 34, 42] } else { [24, 24, 30] }, 255);
-    stroke(&mut pm, &circle(c, c, s / 2.0 - 0.5), [255, 255, 255], 30, 1.0);
+    stroke(&mut pm, &circle(c, c, s / 2.0 - 0.7), [255, 255, 255], if hover { 110 } else { 52 }, 1.3);
     if state != Button::Idle {
         let colour = if state == Button::Listening { ACCENT } else { DEEP };
-        stroke(&mut pm, &circle(c, c, s / 2.0 - 1.5), colour, 255, 3.0);
+        stroke(&mut pm, &circle(c, c, s / 2.0 - 2.0), colour, 222, 1.8);
     }
     let mut glow = Pixmap::new(BUTTON, BUTTON).unwrap();
     fill(&mut glow, &sparkle(c, c, s * 0.33, 2.6, 0.0), ACCENT, if state == Button::Idle { 110 } else { 170 });
     blur(&mut glow, 3);
     layer(&mut pm, &glow, 0, 0);
     let core = if state == Button::Idle { ACCENT } else { [255, 214, 170] };
-    fill(&mut pm, &sparkle(c, c, s * 0.29, 3.2, 0.0), core, 255);
+    if hover && state != Button::Idle {
+        // The lit star is also the stop control.
+        fill(&mut pm, &rounded(c - 8.0, c - 8.0, 16.0, 16.0, 4.0), core, 255);
+    } else {
+        let size = if hover { 17.5 } else { 15.5 };
+        fill(&mut pm, &sparkle(c - 1.0, c + 1.0, size, 2.65, 0.0), core, 255);
+        fill(&mut pm, &sparkle(c + 10.5, c - 10.5, 4.7, 2.5, 0.0), [255, 235, 207], 255);
+    }
     pm
 }
 
@@ -256,15 +273,27 @@ pub fn presence_star(state: State, t: f32, voice: f32) -> Pixmap {
     pm
 }
 
-/// The state written in a small pill: a coloured dot and the words.
+/// One small icon per state. Keep the text readable without relying on colour.
 pub fn label_pill(fonts: &mut Fonts, text: &str, colour: Rgb) -> Pixmap {
-    let (h, dot, padx, px) = (24.0, 7.0, 10.0, 14.0);
+    let (h, dot, padx, px) = (24.0, 12.0, 10.0, 14.0);
     let w = (fonts.width(true, px, text) + 2.0 * padx + dot + 7.0).min(PRESENCE_W as f32 - 2.0).ceil();
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
     let shape = rounded(0.5, 0.5, w - 1.0, h - 1.0, h / 2.0);
-    fill(&mut pm, &shape, [23, 23, 27], 235);
-    stroke(&mut pm, &shape, colour, 150, 1.0);
-    fill(&mut pm, &circle(padx + dot / 2.0, h / 2.0, dot / 2.0), colour, 255);
+    fill(&mut pm, &shape, BG, 249);
+    stroke(&mut pm, &shape, colour, 110, 1.0);
+    let (x, y) = (padx + dot / 2.0, h / 2.0);
+    if text.starts_with("Listen") || text.starts_with("Hear") {
+        for (i, height) in [4.0, 9.0, 13.0, 7.0, 4.0].iter().enumerate() {
+            fill(&mut pm, &rounded(x - 6.0 + i as f32 * 2.6, y - height / 2.0, 1.8, *height, 0.9), colour, 255);
+        }
+    } else if text.starts_with("Thinking") {
+        for dx in [-4.4, 0.0, 4.4] { fill(&mut pm, &circle(x + dx, y, 1.5), colour, 255); }
+    } else if text.starts_with("Working") {
+        stroke(&mut pm, &circle(x, y, 4.7), colour, 95, 1.8);
+        stroke(&mut pm, &arc(x, y, 4.7, -90.0, 225.0), colour, 255, 1.8);
+    } else {
+        fill(&mut pm, &sparkle(x, y, 6.4, 2.5, 0.0), colour, 255);
+    }
     let top = (h - fonts.line_height(true, px)) / 2.0;
     fonts.draw(&mut pm, true, px, padx + dot + 6.0, top, text, [TEXT[0], TEXT[1], TEXT[2], 255]);
     pm
@@ -278,23 +307,98 @@ pub fn presence(star: &Pixmap, pill: &Pixmap) -> Pixmap {
     pm
 }
 
-fn pt(points: f32, dpi: u32) -> f32 { points * dpi as f32 / 72.0 }
+pub fn pt(points: f32, dpi: u32) -> f32 { points * dpi as f32 / 72.0 }
 
 /// The note beside the star: what was heard, the step, a short answer (Segoe UI 10 pt, up to 340 px wide).
 pub fn note(fonts: &mut Fonts, text: &str, error: bool, dpi: u32) -> Pixmap {
     let px = pt(10.0, dpi);
-    let lines = fonts.wrap(false, px, text, NOTE_W - 28.0);
+    let lines = fonts.wrap(false, px, text, NOTE_W - 34.0);
     let lh = fonts.line_height(false, px).round();
     let widest = lines.iter().map(|l| fonts.width(false, px, l)).fold(0.0, f32::max);
-    let w = (widest + 30.0).clamp(120.0, NOTE_W).ceil();
-    let h = (lines.len() as f32 * lh + 18.0).ceil();
+    let w = (widest + 34.0).clamp(96.0, NOTE_W).ceil();
+    let h = (lines.len() as f32 * lh + 24.0).ceil();
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
-    let shape = rounded(0.5, 0.5, w - 1.0, h - 1.0, 8.0);
-    fill(&mut pm, &shape, BG, 245);
+    let shape = rounded(0.5, 0.5, w - 1.0, h - 1.0, 15.0);
+    fill(&mut pm, &shape, BG, 253);
     stroke(&mut pm, &shape, BORDER, 255, 1.0);
     let colour = if error { BAD } else { TEXT };
     for (i, line) in lines.iter().enumerate() {
-        fonts.draw(&mut pm, false, px, 15.0, 9.0 + i as f32 * lh, line, [colour[0], colour[1], colour[2], 255]);
+        fonts.draw(&mut pm, false, px, 17.0, 12.0 + i as f32 * lh, line, [colour[0], colour[1], colour[2], 255]);
+    }
+    pm
+}
+
+/// A short task timeline. The current command can take a second line.
+/// This is rendered only when a step changes, not on every animation frame.
+pub fn timeline(fonts: &mut Fonts, rows: &[(&str, &str)], dpi: u32) -> Pixmap {
+    let scale = (dpi as f32 / 96.0).clamp(1.0, 1.65);
+    let px = (14.0 * scale).round();
+    let width = (256.0 * scale).min(366.0);
+    let left = 40.0 * scale;
+    let max = width - left - 14.0 * scale;
+    let mut height = 9.0 * scale;
+    let mut layout = Vec::new();
+    for &(state, text) in rows.iter().take(6) {
+        let active = state == "current";
+        let mut lines = fonts.wrap(active, px, text, max);
+        let limit = if active { 2 } else { 1 };
+        if lines.len() > limit {
+            lines.truncate(limit);
+            let last = &mut lines[limit - 1];
+            while !last.is_empty() && fonts.width(active, px, &format!("{last}…")) > max { last.pop(); }
+            last.push('…');
+        }
+        let lh = fonts.line_height(active, px).ceil();
+        let h = lines.len() as f32 * lh + 11.0 * scale;
+        layout.push((state, lines, height, lh, h));
+        height += h;
+    }
+    height = (height + 9.0 * scale).ceil();
+    let mut pm = Pixmap::new(width as u32, height as u32).unwrap();
+    let shape = rounded(0.6, 0.6, width - 1.2, height - 1.2, 16.0 * scale);
+    fill(&mut pm, &shape, BG, 253);
+    stroke(&mut pm, &shape, [78, 77, 88], 240, 1.2);
+    let x = 23.0 * scale;
+    let mut previous = None;
+    for (state, lines, y, lh, h) in layout {
+        let active = state == "current";
+        let cy = y + h * 0.5;
+        if active {
+            fill(&mut pm, &rounded(7.0 * scale, y, width - 14.0 * scale, h, 9.0 * scale), ACCENT, 28);
+        }
+        if let Some(start) = previous {
+            fill(&mut pm, &rounded(x-0.8, start, 1.6, cy - 9.0*scale - start, 0.8), [88, 88, 99], 255);
+        }
+        previous = Some(cy + 9.0 * scale);
+        let ink = match state {
+            "done" => {
+                let mint = [134, 222, 186];
+                fill(&mut pm, &circle(x, cy, 7.0*scale), mint, 255);
+                let mut path = PathBuilder::new();
+                path.move_to(x - 3.6*scale, cy);
+                path.line_to(x - 0.9*scale, cy + 2.6*scale);
+                path.line_to(x + 3.8*scale, cy - 2.8*scale);
+                stroke(&mut pm, &path.finish().unwrap(), BG, 255, 1.6*scale);
+                MUTED
+            }
+            "current" => {
+                stroke(&mut pm, &circle(x, cy, 6.5*scale), ACCENT, 255, 1.6*scale);
+                fill(&mut pm, &circle(x, cy, 3.0*scale), ACCENT, 255);
+                [255, 230, 207]
+            }
+            "uncertain" => {
+                stroke(&mut pm, &circle(x, cy, 5.0*scale), MUTED, 255, 1.5*scale);
+                MUTED
+            }
+            _ => {
+                fill(&mut pm, &circle(x, cy, 3.3*scale), [114, 115, 132], 255);
+                [177, 178, 192]
+            }
+        };
+        for (i, line) in lines.iter().enumerate() {
+            fonts.draw(&mut pm, active, px, left, y + 5.5*scale + i as f32*lh, line,
+                       [ink[0], ink[1], ink[2], 255]);
+        }
     }
     pm
 }
@@ -306,7 +410,7 @@ pub struct Card {
 }
 
 fn chip(fonts: &mut Fonts, label: &str, accent: bool) -> Pixmap {
-    let (h, px) = (28.0, 13.0);
+    let (h, px) = (34.0, 14.0);
     let w = (fonts.width(true, px, label) + 28.0).ceil();
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
     fill(&mut pm, &rounded(0.0, 0.0, w, h, h / 2.0), if accent { ACCENT } else { PANEL }, 255);
@@ -325,15 +429,15 @@ pub fn card(fonts: &mut Fonts, title: &str, summary: &str, reason: &str, voice: 
     let body: Vec<&str> = [summary, reason].into_iter().filter(|s| !s.is_empty()).collect();
     let body_lines = if body.is_empty() { vec![] } else { fonts.wrap(false, bpx, &body.join("\n"), inner) };
     let (tlh, blh) = (fonts.line_height(true, tpx).round(), fonts.line_height(false, bpx).round());
-    let top = 16.0 + title_lines.len() as f32 * tlh + 2.0;
+    let top = 18.0 + title_lines.len() as f32 * tlh + 8.0;
     let bottom = if body_lines.is_empty() { 40.0 } else { top + body_lines.len() as f32 * blh };
-    let y = bottom + 26.0;
-    let h = (y + 26.0).ceil();
+    let y = bottom + 34.0;
+    let h = (y + 34.0).ceil();
     let w = CARD_W as f32;
     let mut pm = Pixmap::new(CARD_W, h as u32).unwrap();
-    let shape = rounded(0.5, 0.5, w - 1.0, h - 1.0, 8.0);
+    let shape = rounded(0.5, 0.5, w - 1.0, h - 1.0, 18.0);
     fill(&mut pm, &shape, BG, 255);
-    stroke(&mut pm, &shape, ACCENT, 255, 1.0);
+    stroke(&mut pm, &shape, ACCENT, 165, 1.2);
     for (i, line) in title_lines.iter().enumerate() {
         fonts.draw(&mut pm, true, tpx, 20.0, 16.0 + i as f32 * tlh, line, [TEXT[0], TEXT[1], TEXT[2], 255]);
     }
@@ -344,16 +448,18 @@ pub fn card(fonts: &mut Fonts, title: &str, summary: &str, reason: &str, voice: 
     let cancel = chip(fonts, "Cancel", false);
     let ax = w - 20.0 - allow.width() as f32;
     let cx = ax - 8.0 - cancel.width() as f32;
-    let cy = y - 14.0;
+    let cy = y - 17.0;
     layer(&mut pm, &allow, ax as i32, cy as i32);
     layer(&mut pm, &cancel, cx as i32, cy as i32);
     if voice {
-        let hy = y - fonts.line_height(false, hpx) / 2.0;
-        fonts.draw(&mut pm, false, hpx, 20.0, hy, "or say “yes” or “no”", [DIM[0], DIM[1], DIM[2], 255]);
+        let hint = "Say yes or no";
+        let size = hpx.min((cx - 26.0) / fonts.width(false, 1.0, hint));
+        let hy = y - fonts.line_height(false, size) / 2.0;
+        fonts.draw(&mut pm, false, size, 20.0, hy, hint, [DIM[0], DIM[1], DIM[2], 255]);
     }
     Card {
-        allow: (ax, cy, allow.width() as f32, 28.0),
-        cancel: (cx, cy, cancel.width() as f32, 28.0),
+        allow: (ax, cy, allow.width() as f32, allow.height() as f32),
+        cancel: (cx, cy, cancel.width() as f32, cancel.height() as f32),
         pixmap: pm,
     }
 }
@@ -417,6 +523,17 @@ mod tests {
         assert_eq!(button(Button::Working, true).width(), BUTTON);
         let long = label_pill(&mut fonts, &"a very long label ".repeat(10), ACCENT);
         assert!(long.width() <= PRESENCE_W - 2, "a long label is cut to the window");
+    }
+
+    #[test]
+    fn plan_fits_even_with_a_long_active_action() {
+        let mut fonts = Fonts::load();
+        let long = "search".repeat(40);
+        for dpi in [96, 120, 144, 192] {
+            let pm = timeline(&mut fonts, &[("done", "Open Chrome"), ("current", &long),
+                ("pending", "Open the results"), ("pending", "Read the summary")], dpi);
+            assert!(pm.width() <= 366 && pm.height() <= 300);
+        }
     }
 
     #[test]

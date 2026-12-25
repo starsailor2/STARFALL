@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const WM_MOUSELEAVE: u32 = 0x02A3; // not in this windows-sys version
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Which { Button = 1, Star = 2, Note = 3, Card = 4, Glow = 5 }
+pub enum Which { Button = 1, Star = 2, Note = 3, Card = 4, Glow = 5, Pilot = 6 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
@@ -44,7 +44,7 @@ pub fn set_hand(on: bool) {
 fn which(hwnd: HWND) -> Option<Which> {
     match unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } {
         1 => Some(Which::Button), 2 => Some(Which::Star), 3 => Some(Which::Note), 4 => Some(Which::Card),
-        5 => Some(Which::Glow), _ => None,
+        5 => Some(Which::Glow), 6 => Some(Which::Pilot), _ => None,
     }
 }
 
@@ -109,6 +109,7 @@ pub struct Layer {
     bitmap: HBITMAP,
     old: HGDIOBJ,
     bits: *mut u8,
+    cap: (i32, i32), // the bitmap's size: kept when a smaller picture comes, so it is not re-made each time
     pub w: i32,
     pub h: i32,
     pub x: i32,
@@ -130,7 +131,7 @@ impl Layer {
         if std::env::var("STARFALL_CAPTURE_OVERLAY").as_deref() != Ok("1") {
             unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) }; // never in Starfall's own screenshots
         }
-        Layer { hwnd, dc: null_mut(), bitmap: null_mut(), old: null_mut(), bits: null_mut(), w: 0, h: 0, x: 0, y: 0,
+        Layer { hwnd, dc: null_mut(), bitmap: null_mut(), old: null_mut(), bits: null_mut(), cap: (0, 0), w: 0, h: 0, x: 0, y: 0,
                 alpha: 0, visible: false }
     }
 
@@ -145,14 +146,16 @@ impl Layer {
         }
     }
 
-    /// Copy the picture into the window's bitmap (premultiplied RGBA -> BGRA).
+    /// Copy the picture into the window's bitmap (premultiplied RGBA -> BGRA). The bitmap only grows (in steps of
+    /// 64 px); a smaller picture uses its top-left corner.
     pub fn set(&mut self, pm: &Pixmap) {
         let (w, h) = (pm.width() as i32, pm.height() as i32);
-        if w != self.w || h != self.h || self.dc.is_null() {
+        if self.dc.is_null() || w > self.cap.0 || h > self.cap.1 {
             self.free();
+            let (cw, ch) = ((w + 63) / 64 * 64, (h + 63) / 64 * 64);
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1,
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: cw, biHeight: -ch, biPlanes: 1,
                     biBitCount: 32, biCompression: BI_RGB, biSizeImage: 0, biXPelsPerMeter: 0,
                     biYPelsPerMeter: 0, biClrUsed: 0, biClrImportant: 0,
                 },
@@ -165,16 +168,19 @@ impl Layer {
                 self.bits = bits as *mut u8;
                 self.old = SelectObject(self.dc, self.bitmap);
             }
-            self.w = w;
-            self.h = h;
+            self.cap = (cw, ch);
         }
+        (self.w, self.h) = (w, h);
         let src = pm.data();
-        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, src.len()) };
-        for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-            d[0] = s[2];
-            d[1] = s[1];
-            d[2] = s[0];
-            d[3] = s[3];
+        let stride = self.cap.0 as usize * 4;
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, stride * self.cap.1 as usize) };
+        if stride == w as usize * 4 {
+            swizzle(src, &mut dst[..src.len()]);
+        } else {
+            let row = w as usize * 4;
+            for y in 0..h as usize {
+                swizzle(&src[y * row..(y + 1) * row], &mut dst[y * stride..y * stride + row]);
+            }
         }
     }
 
@@ -196,6 +202,46 @@ impl Layer {
             }
             self.visible = true;
         }
+    }
+
+    /// Like `place`, but showing it does not re-order the topmost windows (that costs about a millisecond).
+    /// For the trail's many short-lived pieces; the periodic raise keeps them on top.
+    pub fn place_quiet(&mut self, x: i32, y: i32, alpha: u8) {
+        if self.dc.is_null() { return; }
+        let point = POINT { x, y };
+        let size = SIZE { cx: self.w, cy: self.h };
+        let source = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        unsafe { UpdateLayeredWindow(self.hwnd, null_mut(), &point, &size, self.dc, &source, 0, &blend, ULW_ALPHA) };
+        (self.x, self.y, self.alpha) = (x, y, alpha);
+        if !self.visible {
+            unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+            self.visible = true;
+        }
+    }
+
+    /// Move it or change its opacity without sending the picture again (cheap: no pixels are copied).
+    pub fn shift(&mut self, x: i32, y: i32, alpha: u8) {
+        if self.dc.is_null() { return; }
+        if !self.visible { return self.place(x, y, alpha); }
+        if (x, y, alpha) == (self.x, self.y, self.alpha) { return; }
+        let point = POINT { x, y };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        unsafe {
+            UpdateLayeredWindow(self.hwnd, null_mut(), &point, null_mut(), null_mut(), null_mut(), 0, &blend, ULW_ALPHA)
+        };
+        (self.x, self.y, self.alpha) = (x, y, alpha);
+    }
+
+    /// Hide it and give back its picture's memory (for the big, short-lived pilot layers).
+    pub fn release(&mut self) {
+        self.hide();
+        self.free();
+        (self.w, self.h, self.cap) = (0, 0, (0, 0));
     }
 
     pub fn show(&mut self, pm: &Pixmap, x: i32, y: i32, alpha: u8) {
@@ -222,5 +268,24 @@ impl Drop for Layer {
     fn drop(&mut self) {
         self.free();
         unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// tiny-skia's premultiplied RGBA to the BGRA a layered window wants: one swap of R and B per 32-bit pixel.
+pub fn swizzle(src: &[u8], dst: &mut [u8]) {
+    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        let v = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+        let v = (v & 0xff00_ff00) | ((v >> 16) & 0xff) | ((v & 0xff) << 16);
+        d.copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn swizzle_swaps_red_and_blue() {
+        let mut out = [0u8; 8];
+        super::swizzle(&[1, 2, 3, 4, 250, 0, 10, 255], &mut out);
+        assert_eq!(out, [3, 2, 1, 4, 10, 0, 250, 255]);
     }
 }

@@ -4,7 +4,7 @@
 Runs warm under .venv (sherpa-onnx); the models load once. The microphone is open only
 between "listen" and "pause".
 stdin (JSON lines):  {"type": "listen", "device": "<name or empty>"}  ·  {"type": "pause"}  ·  EOF quits
-stdout (JSON lines): ready, listening, paused, audio_level, speaking, transcript, error
+With idle_names, only matched shortcut names or a pause request leave the local recognizer.
 """
 from collections import deque
 import json
@@ -108,28 +108,50 @@ def microphone(name):
 
 
 class Hearing:
-    def __init__(self):
+    def __init__(self, early=None):
+        """early: a "listen" that was waiting when the worker started (Starfall starts it on the first click).
+        The microphone then opens while the models load and keeps what you say; it is heard once they are ready."""
         started = time.perf_counter()
-        self.recognizer, self.vad_config, self.sherpa = load()
-        from hearing_fix import fix, vocabulary
-        self.fix = fix
-        self.speaker, self.voiceprint = self.load_voiceprint()
-        vocabulary()  # build the name list now, not on the first sentence
-        microphone('')  # start the audio system now (about 5 s the first time), so "listen" is instant
-        self.vad = self.sherpa.VoiceActivityDetector(self.vad_config, buffer_size_in_seconds=30)
         self.audio = queue.Queue()
         self.stream = None
+        self.idle_names = None
+        self.listen_id = None
+        self.vad = None
         self.history = deque(maxlen=22 * RATE // BLOCK)     # the sentence so far plus its pre-roll
         self.position = 0             # samples fed to the VAD since listening started
         self.speaking = False
         self.noise_floor = None       # loudness of the room between sentences, for each sentence's SNR
         self.room = deque(maxlen=ROOM_SECONDS * RATE // BLOCK)  # recent loudness, for the background level
-        emit('ready', ms=round((time.perf_counter() - started) * 1000), voiceprint=self.voiceprint is not None)
+        loaded = {}
+        def models():   # on a side thread when the microphone opens meanwhile (PortAudio stays on this one)
+            try:
+                loaded['models'] = load()
+                self.sherpa = loaded['models'][2]   # load_voiceprint needs it
+                from hearing_fix import fix, vocabulary
+                loaded['fix'] = fix
+                loaded['voice'] = self.load_voiceprint()
+                vocabulary()  # build the name list now, not on the first sentence
+            except BaseException as exc:loaded['error'] = exc
+        if early:
+            loader = threading.Thread(target=models, daemon=True); loader.start()
+            self.idle_names, self.listen_id = early.get('idle_names'), early.get('listen_id')
+            self.listen(early.get('device', ''), early=True)
+            loader.join()
+        else:
+            models()
+            microphone('')  # start the audio system now (about 5 s the first time), so "listen" is instant
+        if 'error' in loaded:raise loaded['error']
+        self.recognizer, self.vad_config, self.sherpa = loaded['models']
+        self.fix = loaded['fix']
+        self.speaker, self.voiceprint = loaded['voice']
+        self.vad = self.sherpa.VoiceActivityDetector(self.vad_config, buffer_size_in_seconds=30)
+        emit('ready', ms=round((time.perf_counter() - started) * 1000), voiceprint=self.voiceprint is not None,
+             kept=self.audio.qsize() * BLOCK / RATE if early else None)
 
-    def listen(self, device):
+    def listen(self, device, early=False):
         import numpy as np
         import sounddevice as sd
-        self.pause(quiet=True)
+        if not early:self.pause(quiet=True)
         self.wanted = device
         # Read the microphones again every time (about 25 ms): Bluetooth or a headset may have come or gone.
         try:sd._terminate(); sd._initialize()
@@ -146,11 +168,13 @@ class Hearing:
             self.stream.start()
         except Exception as exc:
             self.stream = None
-            emit('error', message=f'Could not open the microphone “{name}”: {exc}')
+            emit('error', message=f'Could not open the microphone “{name}”: {exc}', listen_id=self.listen_id)
             return
-        self.vad.reset(); self.position = 0; self.history.clear(); self.speaking = False
-        self.room.clear(); self.noise_floor = None
-        emit('listening', device=name, switched=bool(getattr(self, 'switching', False)))
+        if not early:
+            self.vad.reset(); self.position = 0; self.history.clear(); self.speaking = False
+            self.room.clear(); self.noise_floor = None
+        emit('listening', device=name, switched=bool(getattr(self, 'switching', False)), listen_id=self.listen_id,
+             warming=early or None)
         self.switching = False
 
     @staticmethod
@@ -180,6 +204,8 @@ class Hearing:
             self.stream = None
             if not quiet:emit('paused')
         while not self.audio.empty():self.audio.get_nowait()
+        self.history.clear()
+        self.vad.reset()
 
     def step(self, block):
         """One 32 ms block: level, VAD, and a finished sentence when a pause ends it."""
@@ -188,7 +214,7 @@ class Hearing:
         if not self.speaking:  # the room between sentences: a slow average, so one cough does not move it
             self.noise_floor = rms if self.noise_floor is None else .97 * self.noise_floor + .03 * rms
         self.level_due = getattr(self, 'level_due', 0) - 1
-        if self.level_due <= 0:  # about ten times a second
+        if self.level_due <= 0 and self.idle_names is None:  # about ten times a second
             self.level_due = 3
             emit('audio_level', level=int(max(0, min(100, (20 * np.log10(rms) + 60) * 2.5))))
         self.history.append((self.position, block))
@@ -203,7 +229,7 @@ class Hearing:
         speaking = self.vad.is_speech_detected()
         if speaking != self.speaking:
             self.speaking = speaking
-            emit('speaking', on=speaking)
+            if self.idle_names is None:emit('speaking', on=speaking)
         while not self.vad.empty():
             # Cut the sentence from the audio history with a margin on both sides (measured on your recordings:
             # 0.25 s before and 0.3 s after gave the most exact lines).
@@ -265,6 +291,8 @@ class Hearing:
 
     def transcribe(self, samples):
         began = time.perf_counter()
+        idle = self.idle_names is not None
+        if idle and len(samples) > 6 * RATE:return
         if self.voiceprint is not None:
             # Not your voice (TV, people nearby): dropped before transcription, so it can never become a command.
             import numpy as np
@@ -274,10 +302,11 @@ class Hearing:
             if learned:score = max(score, float(heard @ (np.array(learned['sum']) / np.linalg.norm(learned['sum']))))
             needed = SAME_VOICE if learned and learned['n'] >= 5 else NEW_MIC_VOICE
             if score < needed:
+                if idle:return
                 emit('ignored', why='not your voice', score=round(score, 2), seconds=round(len(samples) / RATE, 2),
                      device=self.device_name, after=round(getattr(self, 'waited', 0) + time.perf_counter() - began, 2))
                 return
-            if score >= LEARN_VOICE and getattr(self, 'device_name', ''):self.learn(heard)
+            if not idle and score >= LEARN_VOICE and getattr(self, 'device_name', ''):self.learn(heard)
             self.last_score = round(score, 2)
         started = time.perf_counter()
         stream = self.recognizer.create_stream()
@@ -285,13 +314,23 @@ class Hearing:
         self.recognizer.decode_stream(stream)
         raw = stream.result.text.strip()
         if not raw:return
+        if idle:
+            # Do not export idle transcripts, apply fuzzy aliases, or learn a voiceprint from them.
+            from routines import spoken_trigger
+            if spoken_trigger(raw, ('stop listening', 'go to sleep')):
+                emit('pause_idle', listen_id=self.listen_id)
+                return
+            key = spoken_trigger(raw, self.idle_names)
+            if key:emit('shortcut', key=key, listen_id=self.listen_id)
+            return
         text = self.fix(raw)
         import numpy as np
         frames = samples[:len(samples) // BLOCK * BLOCK].reshape(-1, BLOCK)
         loud = np.sqrt(np.mean(frames ** 2, axis=1)) if len(frames) else np.zeros(1)
         speech = float(np.sqrt(np.mean(np.square(loud[loud >= np.percentile(loud, 50)])))) or 1e-9
         floor = max(self.noise_floor or 1e-6, 1e-6)
-        emit('transcript', text=text, raw=raw, confidence=.95, grammar='neural', voice=getattr(self, 'last_score', None),
+        emit('transcript', text=text, raw=raw, confidence=.95, grammar='neural', listen_id=self.listen_id,
+             voice=getattr(self, 'last_score', None),
              device=getattr(self, 'device_name', ''),
              after=round(getattr(self, 'waited', 0) + time.perf_counter() - began, 2),
              seconds=round(len(samples) / RATE, 2), ms=round((time.perf_counter() - started) * 1000),
@@ -304,22 +343,36 @@ class Hearing:
                 while True:
                     message = commands.get_nowait()
                     if message is None:return
-                    if message.get('type') == 'listen':self.listen(message.get('device', ''))
+                    if message.get('type') == 'listen':
+                        self.idle_names = message.get('idle_names')
+                        self.listen_id = message.get('listen_id')
+                        self.listen(message.get('device', ''))
                     elif message.get('type') == 'pause':self.pause()
             except queue.Empty:pass
-            if self.stream is None:
-                time.sleep(.03); continue
+            if self.stream is None:  # microphone closed: check for "listen" 10 times a second, not 33
+                time.sleep(.1); continue
             self.follow_windows()
             try:block = self.audio.get(timeout=.1)
             except queue.Empty:continue
             self.step(block)
 
 
+def first_listen(commands, wait=.3):
+    """The "listen" Starfall wrote right after starting this worker, if any: the microphone can open at once."""
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        try:message = commands.get_nowait()
+        except queue.Empty:time.sleep(.02); continue
+        return message if message and message.get('type') == 'listen' else None
+    return None
+
+
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
-        hearing = Hearing()
-        hearing.run(Commands())
+        commands = Commands()
+        hearing = Hearing(early=first_listen(commands))
+        hearing.run(commands)
         hearing.pause(quiet=True)
     except Exception as exc:
         emit('error', message=f'Hearing stopped: {exc}')

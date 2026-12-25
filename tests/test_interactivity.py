@@ -2,11 +2,29 @@
 from pathlib import Path
 import sys
 import unittest
+from types import SimpleNamespace
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'desktop')]
 from live_voice import chat_command, live_intent, normalized
 from quick_commands import quick_plan
 from conversation import friendly_error
+from browser_controls import resolve_request
+from session_router import browser_request
+
+
+class NamedClick(unittest.TestCase):
+    def test_only_one_enabled_button_with_that_label(self):
+        page = SimpleNamespace(elements={1:dict(role='AXButton', title='Gray'),
+                                         2:dict(role='AXButton', title='Blue'),
+                                         3:dict(role='AXLink', title='Blue')})
+        request = browser_request('Click on the blue button.')
+        self.assertEqual(resolve_request(request, page), 'press #2')
+        with self.assertRaises(ValueError):resolve_request(browser_request('Click the green button'), page)
+        page.elements[2]['enabled'] = False
+        with self.assertRaises(ValueError):resolve_request(request, page)
+        page.elements[2]['enabled'] = True
+        page.elements[4] = page.elements[2].copy()
+        with self.assertRaises(ValueError):resolve_request(request, page)
 
 
 class WakeWord(unittest.TestCase):

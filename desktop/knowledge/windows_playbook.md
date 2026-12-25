@@ -53,10 +53,18 @@ Ask: does this action depend on WHERE something is on the screen?
 
 ## 4. Opening, switching and closing
 - `open "<app or site>"` switches to it when it is already open (an open browser tab for that site counts) and
-  opens it otherwise. One method for every app: when it is not running, Windows, type the name, Enter.
+  opens it otherwise. A minimized app counts as open: `open` brings that window back from the taskbar (the list
+  of open apps says which are minimized). Never search Windows for an app that is already running.
+  One method for every app: when it is not running, Windows, type the name, Enter.
 - Sites open in Chrome. Known names: Gmail, YouTube, Google, Maps, Drive, Calendar, Docs, Sheets, Slides, Meet,
   Photos, Translate, Gemini, ChatGPT, Claude, GitHub, LinkedIn, WhatsApp Web, Outlook, X/Twitter, Instagram,
   Facebook, Reddit, Amazon, Flipkart, Netflix, Stack Overflow, Wikipedia. Any address works: `open "https://…"`.
+- One tab per plan. When Starfall does a request in several steps, the first site it opens gets a new tab, and
+  every later `open "<site>"` or Google search in that plan loads in that same tab (the tab list marks it
+  "(opened for this task)"). Tabs the user had open before are never navigated away from. So:
+  1. To go to another site or search, write `open "…"`. Never `press control+t` or click + for it.
+  2. Do not click between tabs looking for a page: the current tab is the one the last step used.
+  3. To compare sites, finish one first (search it, `note` what you read), then open the next.
 - Built-in places: `open "Downloads"` (Documents, Desktop, Pictures), `open "camera"`, `open "clock"`,
   `open "calculator"`, `open "settings"`, `open "bluetooth settings"` (also wifi, sound, display, battery…).
 - Close, minimize or maximize a window: click that button at the top right of the window. Close a tab: click its

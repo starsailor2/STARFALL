@@ -81,6 +81,63 @@ def match_tab(name,tabs):
     return best if score>=.72 else None
 
 
+_PARTS=re.compile(r'\s+[-|·—/:]\s+|:\s+')
+_COUNT=re.compile(r'^\(\d+\+?\)\s*')       # "(3) YouTube": unread counts
+_CHROME_NOTE=re.compile(r'\s+-\s+(?:high )?(?:memory usage|audio playing|camera or microphone recording).*$')
+_RESULTS_PAGE=('google search','bing','search','duckduckgo','yahoo search')
+
+
+def _bare(part):
+    """One part of a title as a site name: "Amazon.in" -> "amazon", "Flipkart.com" -> "flipkart"."""
+    return re.sub(r'\.(?:com|in|org|net|co\.in|ai|io)$','',_COUNT.sub('',part.strip())).strip()
+
+
+def site_tab(name,tabs):
+    """The open tab showing the known site the user named ("open Amazon"), or None. Only a site's front page is
+    switched to (a deep link such as LinkedIn notifications opens as asked). A tab counts when the site's name is a
+    whole part of its title ("Feed | LinkedIn", "Amazon.in: AirPods", "Title - YouTube") or it is the site's own home
+    page title; a search-results page that mentions the site ("Amazon for AirPods - Google Search") is not it."""
+    from daily_commands import HOME_TITLES,is_home,resolve,site_marks
+    found=resolve(name)
+    if not found or found[0]!='url' or not is_home(found[1]):return None
+    url=found[1].rstrip('/');marks=site_marks(url);homes=HOME_TITLES.get(url,())
+    best,rank=None,0
+    for tab in tabs:
+        title=_CHROME_NOTE.sub('',_COUNT.sub('',tab.get('name','').strip().lower()))
+        parts=[_bare(p) for p in _PARTS.split(title) if p.strip()]
+        if not parts:continue
+        if parts[-1] in _RESULTS_PAGE and parts[-1] not in marks:continue  # a search about the site, not the site
+        value=2 if parts[-1] in marks or any(title.startswith(h) for h in homes) else 1 if any(p in marks for p in parts) else 0
+        if value>rank or (value==rank and value and tab.get('selected')):best,rank=tab,value
+    return best
+
+
+class PlanTabs:
+    """The browser tabs a step plan opened for itself (by UI Automation id, which stays while the tab lives).
+    Inside that plan the next site or search loads in such a tab instead of piling up new ones. A tab the user had
+    open before the plan is never navigated away from: then a new tab is opened."""
+    def __init__(self):
+        self.plan,self.ids=None,set()
+
+    def begin(self,plan):
+        """Each run says which plan it belongs to (None: a single request). A new plan owns no tabs yet."""
+        if plan!=self.plan:self.plan,self.ids=plan,set()
+
+    def owns(self,tab):
+        return bool(self.plan and tab and tab.get('id') and tab['id'] in self.ids)
+
+    def opened(self,before,tabs):
+        """After a link opened: the selected tab is this plan's when it was not open before. True if it was."""
+        tab=next((t for t in tabs if t.get('selected')),None)
+        if self.plan and before is not None and tab and tab.get('id') and tab['id'] not in before:
+            self.ids.add(tab['id']);return True
+        return False
+
+    def where(self,tabs):
+        """Where the next link of this plan loads: 'here' (the selected tab is the plan's own) or 'new'."""
+        return 'here' if self.owns(next((t for t in tabs if t.get('selected')),None)) else 'new'
+
+
 _VERB=(r'(?:open|close|click|play|search|go|type|scroll|show|select|press|subscribe|like|send|save|find|check|'
        r'switch|start|write|reply|download|watch|read|turn|tell|copy|paste|share|pick|choose)')
 _MULTI=re.compile(rf'\b(?:and then|then|after that|afterwards)\b|\band\s+{_VERB}\b|,\s*{_VERB}\b')
@@ -94,7 +151,10 @@ def multi_step(text):
 def site_named(text):
     """A site the user named for the search ("... on Amazon"): its own search box is used, not Google."""
     from daily_commands import resolve
-    found=re.search(r'\b(?:on|in|at|from) (?:the )?([a-z][\w .-]{1,30}?)(?: website| site| app)?$',text.lower().rstrip('.!?'))
+    value=text.lower().rstrip('.!?')
+    # "... on Amazon", or the site first as plan steps say it: "Amazon for AirPods" (from "search Amazon for AirPods")
+    found=(re.search(r'\b(?:on|in|at|from) (?:the )?([a-z][\w .-]{1,30}?)(?: website| site| app)?$',value) or
+           re.match(r'(?:the )?([a-z][\w.-]{1,30}?)(?: website| site| app)? for \S',value))
     return bool(found and (resolve(found[1]) or found[1] in ('youtube','amazon','flipkart','wikipedia','github','reddit')))
 
 

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starfall voice check · Ready</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:radial-gradient(ellipse at 50% 15%,#232637,#111217 65%);color:#faf8f5;
+  font:18px/1.5 'Segoe UI',sans-serif; display:grid; place-items:center;min-height:100vh }
+main { text-align:center;padding:24px }
+small {color:#ffc490; font-weight:600; letter-spacing:2px }
+h1 {font-size:clamp(26px,4vw,48px);letter-spacing:-.04em;font-weight:600;margin:22px auto 12px}
+p {color:#bec2d0;margin:10px 0 38px}
+button {border:none;border-radius:22px;background:#464956;color:white;font:600 22px 'Segoe UI';
+  width:clamp(118px,22vw,220px);height:106px;margin:8px;cursor:pointer;transition:box-shadow .16s}
+#blue {background:#2563eb}
+button:hover,button:focus-visible {box-shadow:0 0 0 4px #111217,0 0 0 7px #88bcff}
+button:disabled {background:#126c55!important;box-shadow:0 0 60px #46eace38}
+output {display:block;margin-top:32px;color:#bbead9;min-height:30px}
+</style>
+<main>
+<small>✦ &nbsp; STARFALL &nbsp; / &nbsp; VOICE CHECK</small>
+<h1>“Starfall, click the Blue button.”</h1>
+<p>When the star says Listening, speak once and let the pointer move.</p>
+<button id="gray">Gray</button><button id="blue">Blue</button>
+<output aria-live="polite">Waiting for a click</output>
+</main>
+<script>
+let blue = 0, gray = 0;
+for (const button of document.querySelectorAll('button')) {
+  button.onclick = () => {
+    if (button.id === 'blue') blue++; else gray++;
+    button.disabled = true;
+    button.textContent += ' ✓';
+    document.title = 'Starfall voice check · Blue ' + blue + ' · Gray ' + gray;
+    document.querySelector('output').textContent = 'Blue ' + blue + '    ·    Gray ' + gray;
+    document.querySelector('h1').textContent = gray ? 'Gray was clicked' : 'Blue clicked once';
+    document.querySelector('p').textContent = 'Press Esc twice to stop Live.';
+  };
+}
+</script>
+</html>

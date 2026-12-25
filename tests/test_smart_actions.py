@@ -24,6 +24,45 @@ class Launcher(unittest.TestCase):
         for title in titles:self.assertNotIn(title,context)
 
 
+class AlreadyOpenApps(unittest.TestCase):
+    """An app that is open or minimized is brought back, never started a second time."""
+    windows=[(101,'code','starfall - Visual Studio Code'),(202,'chrome','YouTube - Google Chrome'),
+             (303,'spotify','Spotify Premium')]
+
+    def setUp(self):
+        from unittest import mock
+        self.patches=[mock.patch.object(app_launcher,'app_windows',lambda:list(self.windows)),
+                      mock.patch.object(app_launcher.u,'IsIconic',lambda hwnd:hwnd in (202,303))]
+        for p in self.patches:p.start()
+
+    def tearDown(self):
+        for p in self.patches:p.stop()
+
+    def test_filler_words_are_not_part_of_the_name(self):
+        for said in ('already Google Chrome','the already open Google Chrome','my minimized Chrome','Chrome again',
+                     'the existing chrome window app','Google Chrome.'):
+            self.assertEqual(app_launcher.find_window(said),(202,'YouTube - Google Chrome'),said)
+        self.assertEqual(app_launcher.search_term('already Google Chrome'),'google chrome')
+        self.assertEqual(app_launcher._clean('open'),'open')  # nothing but filler: keep what was said
+
+    def test_running_app_is_switched_to_even_if_windows_refuses_the_focus(self):
+        from unittest import mock
+        with mock.patch.object(app_launcher,'activate',lambda hwnd:False), \
+             mock.patch.object(app_launcher,'find_shortcut',side_effect=AssertionError('must not launch')):
+            self.assertEqual(app_launcher.open_app('the already open Google Chrome'),('switched','YouTube - Google Chrome'))
+
+    def test_planner_knows_which_apps_are_minimized(self):
+        self.assertEqual(app_launcher.desktop_context(),'code, chrome (minimized), spotify (minimized)')
+        self.assertEqual([stem for _,stem,_ in app_launcher.minimized_apps()],['chrome','spotify'])
+
+    def test_worker_never_searches_windows_for_a_running_app(self):
+        source=(ROOT/'desktop/worker.py').read_text(encoding='utf-8')
+        start=source.index('async def open_smart');body=source[start:source.index('async def switch_to_tab')]
+        self.assertIn('if window:',body)
+        self.assertLess(body.index('if window:'),body.index("press cmd"),'a running app is handled before Windows search')
+        self.assertNotIn('if window and activate',body)
+
+
 class IntentTiming(unittest.TestCase):
     def test_timing_parse(self):
         self.assertEqual(parse('{"for_me":true,"kind":"act","request":"open Word","timing":"after"}')['timing'],'after')
@@ -61,6 +100,9 @@ class EverydayCommands(unittest.TestCase):
         self.assertIsNone(quick_plan('search MrBeast on YouTube')[0])  # YouTube's own search box, step by step
         self.assertIsNone(quick_plan('search for MrBeast on YouTube and open his channel')[0])
         self.assertIsNone(quick_plan('search youtube for lofi music')[0])
+        self.assertIsNone(quick_plan('Search Amazon for AirPods Pro 3')[0])  # Amazon's own box, as a plan step says it
+        self.assertIsNone(quick_plan('search the Flipkart website for AirPods')[0])
+        self.assertEqual(quick_plan('search for cheap flights')[0],['open "https://www.google.com/search?q=cheap+flights"'])
         self.assertIsNone(quick_plan('search MrBeast latest video on YouTube')[0])  # channel flow: planner
         self.assertEqual(quick_plan('show my LinkedIn notifications')[0],['open "linkedin notifications"'])
 

@@ -11,7 +11,13 @@
    | **Listening** | warm, slowly breathing | waiting for you to talk |
    | **Hearing you** | rings that grow with your voice | while you speak |
    | **Thinking** | cool blue, turning, dots circling | the moment you stop, while it understands, and while the model looks at the screen |
-   | **Working · 2/4** | deep orange, a spinning arc | acting on screen; the step of a plan is in the label |
+   | **Working** | deep orange, a spinning arc | acting on screen |
+
+   During longer tasks a small checklist appears next to the star. A green check marks a completed step,
+   a warm highlight marks the current action, and gray dots show what comes next. A hollow circle means
+   the action could not be verified. Short commands skip the checklist.
+
+   ![An example showing the current search highlighted between completed and upcoming steps](docs/assets/step-checklist.png)
 
 3. The very first time only: click **Allow** (microphone, screen, mouse and keyboard). It never asks again.
 4. Just talk: "open YouTube", "close the LinkedIn tab", "search for MrBeast on YouTube and open his channel",
@@ -19,10 +25,48 @@
 5. Watch it work: your own pointer glides to each button and clicks; the floating star moves near the work without
    covering it. Moving your mouse pauses Starfall. **Esc twice** stops everything.
 6. Approvals (sending, deleting, buying, posting): a card asks; say **"yes"** or **"no"**, or click Allow / Cancel.
-7. Click the star again (or Ctrl + Space) to stop. Nothing you said is kept.
+7. Click the star again (or Ctrl + Space) to stop. This clears the conversation and any unsaved steps.
 
-Right-click the star: Start / Stop, **Settings** (fast and deep model, API keys, microphone), Quit.
+Right-click the star for Start / Stop, idle listening, **Memory**, **Settings** (models, keys, microphone) and Quit.
 Ctrl + Shift + L, Ctrl + Alt + S and Ctrl + Alt + Shift + Space do the same as clicking the star.
+
+## Open a set of Chrome tabs by voice
+
+1. Right-click the star and choose **Memory → New**. Enter **Wake up** as the spoken name.
+2. Check **Say “Starfall” + name for Chrome tabs**. Put one command on each line.
+
+   ```text
+   Open LinkedIn in Chrome
+   Open Gmail in Chrome
+   Open WhatsApp Web in Chrome
+   Open YouTube in Chrome
+   ```
+
+3. Click **Save routine** and close Memory. To use the phrase outside Live, right-click the star and
+   choose **Enable idle listening**. If the menu says **Pause idle listening**, it is already enabled.
+4. When the green microphone badge appears, say **“Starfall, wake up”** in one breath. The checklist
+   shows the tabs being requested. Chrome uses its regular profile and may ask you to sign in.
+
+Idle listening processes speech on this PC. Only saved Chrome shortcuts for built-in sites can run this way.
+Starfall does not share the screen or send idle speech to a model service. Opening Memory pauses the microphone.
+Clicking the star starts Live. Closing Live returns to idle listening if enabled. To switch idle listening off,
+say **“Starfall, stop listening”**, press **Esc twice** or choose **Pause idle listening**.
+To change the sites or phrase, open **Memory**, select the routine and choose **Edit**.
+
+## Teach a short routine
+
+1. In Live, finish a task such as “Open Chrome.” Say **“Starfall, remember that as morning.”**
+2. Check the preview and click **Allow**. This saves the last completed task, including its planned steps if it had several.
+3. In another session, say **“Starfall, run routine morning.”** Use the exact name. The regular approval checks
+   still apply. A failed or unverified step stops the routine.
+
+Say **“Starfall, review memory”** or right-click the star and choose **Memory**. This stops Live for editing.
+Use **New** to enter up to eight steps, one command per line. Close Memory before starting Live again.
+Starfall reviews usage locally. After 30 days without use, a reminder appears during Live at most once a week.
+**Keep** defers review for 30 days. **Forget** asks for confirmation. Ignoring a reminder leaves everything in place.
+
+Names, steps, usage counts and dates are saved in plain text in `state/routines.json`. Leave sensitive details out.
+Running a routine may send its steps and the current screen to the configured model. The review itself needs no model.
 
 ## From your voice to an action
 

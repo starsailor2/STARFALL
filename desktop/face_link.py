@@ -1,7 +1,8 @@
 """The brain's side of Starfall's native face (face/, starfall-face.exe).
 
 In face mode the face process starts this app with `--face` and draws the star, its states, the notes, the
-approval card and the screen glow itself, at 60 fps. This module stands in for hud.Hud and glow.ControlGlow with
+approval card and the screen glow itself, at 60 fps, and the motion layer: the real pointer's trail, what it aims at,
+drawings and answer cards anywhere on screen (motion.py). This module stands in for hud.Hud and glow.ControlGlow with
 the same methods the app already calls, keeps the same bookkeeping (what the note says, the open approval) and
 sends the face what to show, one JSON object per line on stdout. What you do comes back on stdin:
 {"type": "toggle"}, {"type": "emergency_stop"}, {"type": "face_answer", "id", "value"}, {"type": "face_menu", "item"}.
@@ -13,6 +14,8 @@ import threading
 import time
 
 from hud import QUIET_CAPTIONS, plain
+from motion import MOTION, draw_message, reading_seconds, wants_card
+from progress import plain_checklist
 
 
 class FaceLink:
@@ -62,6 +65,7 @@ class RemoteHud:
         self.caption_text = ''; self.note_text = ''; self.note_until = 0
         self.card_text = ''; self.card_kind = 'answer'; self.card_done_at = None
         self.approval = None; self.asks = 0
+        self.answers = 0; self.answer_id = None; self.drawn = False
 
     # ---- lifecycle ---------------------------------------------------------------------------
     def open(self, start=None):
@@ -73,6 +77,8 @@ class RemoteHud:
     def close(self):
         self.is_open = False
         self.approval = None; self.note_text = ''; self.caption_text = ''
+        self.answer_hide()
+        if self.drawn:self.drawn = False; self.link.send({'t': 'draw', 'type': 'draw', 'verb': 'clear', 'args': {}})
         self.link.send({'t': 'close'})
 
     # ---- state -------------------------------------------------------------------------------
@@ -111,6 +117,14 @@ class RemoteHud:
         self.say(text, 6 if not self.busy else 30)
 
     # ---- the note ----------------------------------------------------------------------------
+    def progress(self, rows):
+        self.card_done_at = None
+        self.answer_hide()
+        self.caption_text = self.note_text = plain_checklist(rows)
+        self.note_until = time.monotonic() + 30
+        if self.is_open:
+            self.link.send({'t': 'note', 'text': self.note_text, 'rows': rows, 'seconds': 30, 'hold': False})
+
     def say(self, text, seconds, error=False):
         lines = text.splitlines()
         if len(lines) > 9:text = '\n'.join(lines[:9]) + '\n…'
@@ -128,20 +142,60 @@ class RemoteHud:
     # ---- answers -----------------------------------------------------------------------------
     def card_begin(self, kind='answer'):
         self.card_kind = kind; self.card_text = ''; self.card_done_at = None; self.approval = None
+        self.answer_hide()
 
-    def card_stream(self, text):
+    def card_stream(self, text, at=None):
+        """An answer arriving: in the note while it is short, then as an answer card (at: where the work is)."""
         self.card_text = text
-        self.say(plain(text), 60)
+        if wants_card(text):self.answer(text, at, seconds=60)
+        else:self.say(plain(text), 60)
 
-    def card_done(self, text, kind='answer'):
+    def card_done(self, text, kind='answer', at=None):
         self.card_kind = kind; self.card_text = text; self.card_done_at = time.monotonic()
-        self.say(plain(text), min(40, max(6, 3 + len(text.split()) * .3)), error=kind == 'error')
+        seconds = reading_seconds(text)
+        if wants_card(text):
+            self.answer(text, at, kind, seconds=seconds)
+            self.note_until = time.monotonic() + seconds  # captions wait while the answer is read
+        else:
+            self.answer_hide()
+            self.say(plain(text), min(40, seconds), error=kind == 'error')
 
     def dismiss_card(self):
         approval = self.approval
         self.card_done_at = None; self.card_text = ''; self.approval = None
         if approval:self.link.send({'t': 'ask_close', 'id': approval['id']})
+        self.answer_hide()
         self.hide_note()
+
+    def answer(self, text, at=None, kind='answer', keep=False, seconds=None):
+        """An answer card anywhere on screen (markdown, tables too): at [x, y] screen pixels, or beside the star.
+        The same card is updated while the answer streams."""
+        if not self.is_open:return
+        if self.answer_id is None:
+            self.answers += 1; self.answer_id = f'ans-{self.answers}'
+            if self.note_text:self.hide_note()  # the card takes over from the note
+        self.link.send({'t': 'answer', 'type': 'answer', 'id': self.answer_id, 'text': text,
+                        'at': [round(at[0]), round(at[1])] if at else None, 'kind': kind, 'keep': keep,
+                        'seconds': round(seconds if seconds else reading_seconds(text), 1)})
+
+    def answer_hide(self):
+        ident, self.answer_id = self.answer_id, None
+        if ident:self.link.send({'t': 'answer_hide', 'type': 'answer_hide', 'id': ident})
+
+    # ---- the motion layer and drawings -----------------------------------------------------------
+    def motion(self, kind, **data):
+        """glide / aim / act / typing / pilot_end from the desktop worker: sent on at once, from any thread
+        (the worker's reader), so the face moves with the real pointer."""
+        if kind not in MOTION or not self.is_open:return
+        data.pop('req', None); data.pop('_run_id', None)
+        self.link.send({'t': kind, 'type': kind, **data})
+
+    def draw(self, event):
+        """A drawing from the worker (`box`, `arrow`, `point`, `clear`...), in screen pixels for the face."""
+        message = draw_message(event)
+        if not message or not self.is_open:return
+        self.drawn = message['verb'] != 'clear' and (self.drawn or message['verb'] != 'erase')
+        self.link.send({'t': 'draw', **message})
 
     def ask(self, summary, reason, answer, timeout_s=55, title='Allow this action?', voice=True):
         """The one clickable thing: Allow / Cancel, beside the star. answer(bool) is called once."""

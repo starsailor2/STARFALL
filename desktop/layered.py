@@ -123,6 +123,14 @@ def _sparkle(draw, cx, cy, outer, fill, sharpness=3.2, angle=0.0):
 
 def star(state='idle', hover=False, size=58):
     """The Starfall button. state: idle (dark), listening (warm ring), working (full warm ring)."""
+    if state == 'standby':
+        image = star('idle', hover, size)
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((42, 42, 66, 66), fill='#8ae6c4', outline='#17171b', width=2)
+        draw.rounded_rectangle((52, 47, 56, 55), 2, fill='#17171b')
+        draw.arc((49, 48, 59, 58), 0, 180, fill='#17171b', width=2)
+        draw.line((54, 58, 54, 61), fill='#17171b', width=2)
+        return image
     S = size * SCALE
     pad = 6 * SCALE  # room for the soft shadow
     image = Image.new('RGBA', (S + 2 * pad, S + 2 * pad), (0, 0, 0, 0))

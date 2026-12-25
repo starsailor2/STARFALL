@@ -38,6 +38,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+The any-window reader (`ReadWindow` / `ReadText` in `desktop/BrowserControls.cs`, `desktop/window_reader.py`) is
+Starfall's own code. Its approach follows ideas from OpenUltron's `desktop_control.py` and `screen_text.py`
+([github.com/codeWithNitish01/OpenUltron](https://github.com/codeWithNitish01/OpenUltron), Apache-2.0, a fork of
+OpenJarvis): one cached UI Automation read of the raw view filtered to on-screen elements, short Text controls as
+readable results, unnamed video groups named "Video", and Windows' built-in OCR for windows UI Automation cannot
+read. No code was copied.
+
 ## Hearing (local speech)
 
 | Component | Where it comes from | Licence | Used for |

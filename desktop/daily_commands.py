@@ -31,6 +31,39 @@ SITES={
     'watch later':'https://www.youtube.com/playlist?list=WL',
 }
 
+# How a site names its tabs, where the bare domain is not it: Google's apps say "Google Docs", X ends "/ X".
+# Every other site: its domain without www and the ending ("amazon" for www.amazon.in).
+TITLE_MARKS={
+    'https://www.google.com':('google','google search'),'https://mail.google.com':('gmail',),
+    'https://maps.google.com':('google maps',),'https://drive.google.com':('google drive',),
+    'https://calendar.google.com':('google calendar',),'https://docs.google.com':('google docs',),
+    'https://sheets.google.com':('google sheets',),'https://slides.google.com':('google slides',),
+    'https://meet.google.com':('google meet','meet'),'https://photos.google.com':('google photos',),
+    'https://translate.google.com':('google translate',),'https://gemini.google.com':('gemini','google gemini'),
+    'https://news.google.com':('google news',),'https://web.whatsapp.com':('whatsapp',),
+    'https://outlook.live.com':('outlook',),'https://open.spotify.com':('spotify',),
+    'https://stackoverflow.com':('stack overflow',),'https://platform.openai.com':('openai platform','openai'),
+}
+# Home pages whose title never names the site.
+HOME_TITLES={'https://www.flipkart.com':('online shopping site for mobiles, electronics',)}
+
+
+def site_marks(url):
+    """What a tab title of this site says, lowercase: ('youtube',) for https://www.youtube.com."""
+    from urllib.parse import urlsplit
+    base=url.rstrip('/')
+    if base in TITLE_MARKS:return TITLE_MARKS[base]
+    labels=(urlsplit(url).hostname or '').removeprefix('www.').split('.')
+    return (labels[0],) if len(labels)==2 else ()
+
+
+def is_home(url):
+    """A site's front page (https://www.youtube.com), not a page inside it (LinkedIn notifications, a search)."""
+    from urllib.parse import urlsplit
+    parts=urlsplit(url)
+    return parts.path in ('','/') and not parts.query and not parts.fragment
+
+
 # Built-in Windows apps that have no Start-menu shortcut file (Store apps), opened by their URI.
 WINDOWS_APPS={
     'camera':'microsoft.windows.camera:','clock':'ms-clock:','alarm':'ms-clock:','alarms':'ms-clock:','timer':'ms-clock:',

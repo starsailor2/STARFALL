@@ -43,7 +43,7 @@ button and clicks it. Starfall types, and checks the screen before the next step
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/ask.svg" width="40" align="left" alt="">&nbsp;<b>Asks before risky actions</b><br>&nbsp;Sending, deleting, buying, posting and passwords get a card first. Answer it by voice ("yes" / "no") or with a click. Moving your mouse pauses Starfall; Esc twice stops it.</td>
-<td valign="top"><img src="docs/assets/icons/nothing.svg" width="40" align="left" alt="">&nbsp;<b>Keeps nothing</b><br>&nbsp;There is no chat history. A model call sends your request as text, plus a screenshot for on-screen tasks, to the provider you chose.</td>
+<td valign="top"><img src="docs/assets/icons/nothing.svg" width="40" align="left" alt="">&nbsp;<b>Memory you control</b><br>&nbsp;Save a completed task with “Starfall, remember that as morning.” Review the steps before saving. Right-click the star and choose Memory to edit or forget them.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/fast.svg" width="40" align="left" alt="">&nbsp;<b>Fast where it can be</b><br>&nbsp;Known commands ("open Gmail", "close this tab", "scroll down") run without a model, about 1 s after you stop talking. A native Rust face draws the star at 60 fps, and model connections stay warm.</td>
@@ -133,7 +133,7 @@ Nothing is installed system-wide: there are no services and no PATH or registry 
 | | |
 |---|---|
 | System | 64-bit Windows 10 or 11 |
-| Memory | 8 GB RAM. Starfall uses about 1 GB while running (the speech model is 0.6–0.9 GB) |
+| Memory | 8 GB RAM. Idle, Starfall uses about 110 MB and about 0.5 % of one CPU core. The speech model (about 0.84 GB) loads on your first click: the microphone opens in about 1.6 s and keeps what you say while it loads (5-8 s), and it is freed 5 minutes after you stop. Set `"keep_hearing_loaded": true` in `state/settings.json` to keep it loaded A session adds the desktop worker and, with a ChatGPT plan, one Codex app-server (about 60 MB) that stops when the session ends |
 | Disk | About 1 GB, plus 0.5 GB for the optional Codex CLI and 0.9 GB for the optional bench models |
 | Microphone | Any: laptop, wired or Bluetooth headset. Starfall follows the one Windows is using |
 | Python | [uv](https://docs.astral.sh/uv/) (recommended, because it fetches Python 3.12 itself) or Python 3.12 with Tk |
@@ -174,6 +174,11 @@ PowerShell.
 
 Hotkeys: **Ctrl + Space** works like clicking the star; Ctrl + Shift + L, Ctrl + Alt + S and Ctrl + Alt + Shift + Space
 do the same. If Ctrl + Space is taken, Starfall uses Ctrl + Shift + Space instead. **Esc twice** stops everything.
+
+**Chrome tab shortcuts** can also run while the star is idle. Save a phrase such as “Starfall, wake up”
+in **Memory** and enable idle listening from the star’s right-click menu. A green mic badge shows when
+the microphone is listening locally for shortcuts. Say “Starfall, stop listening” to pause.
+[Set up a morning routine](STARFALL-GUIDE.md#open-a-set-of-chrome-tabs-by-voice).
 
 ## 🎬 See it work
 
@@ -321,9 +326,10 @@ API key saved, the fast jobs go to the deep model.
   memory.
 - **What goes to a model:** your request as text and, for tasks on screen, a screenshot, sent to the provider you chose.
   Starfall's own star and notes are never in those screenshots.
-- **What is kept, on your PC only, in `state/`:** settings, your voiceprint, your optional recordings and a size-capped
-  session log of what was heard and done (used for tuning). Set `"session_log": false` in `state/settings.json` to turn
-  the log off. `state/` is never committed.
+- **Local storage** in `state/` includes settings, your voiceprint, optional recordings and routines you explicitly save.
+  Routine steps are plain text. Running a routine can send its instructions and screenshots to your configured model.
+  Transcript logging is off by default. Set `"session_log": true` in `state/settings.json` only for tuning.
+  Existing logs are left in place. Git ignores `state/`.
 - **API keys** live in Windows Credential Manager (`Starfall/<KEY_NAME>`) and are given only to Starfall's workers.
 - **Acting safely:**
   - Moving your mouse pauses Starfall, and Esc twice stops everything.
@@ -398,6 +404,16 @@ cd face; cargo build --release; copy target\release\starfall-face.exe ..\desktop
 
 Build from PowerShell or cmd, not Git Bash: Git Bash puts its own `link.exe` first on the PATH. The face uses the
 GNU Rust toolchain pinned in `face/rust-toolchain.toml`, so Visual Studio is not needed.
+</details>
+
+<details>
+<summary><b>It opened a new tab instead of using one I had, or tabs pile up</b></summary>
+
+`open` a site (Amazon, YouTube, Gmail…) switches to a tab already showing that site's pages. A request done in
+several steps opens at most one new tab and keeps to it: its next sites and searches load there. It never navigates
+away from a tab you had open before, so a plan that starts while your own tab is in front opens one new tab. A page
+inside a site ("LinkedIn notifications") opens as asked. If every step still opens a tab, the browser helper is from
+before this change: run `setup.ps1` again (it rebuilds the helper), or `desktop\BuildBrowserControls.ps1`.
 </details>
 
 <details>
