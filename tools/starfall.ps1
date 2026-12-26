@@ -67,6 +67,7 @@ function Register-Starfall {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($Shortcut)
     $link.TargetPath = Join-Path $Root 'Starfall.cmd'
+    $link.Arguments = ''   # an older shortcut may carry arguments of its own
     $link.WorkingDirectory = $Root
     $link.IconLocation = Join-Path $Root 'desktop\starfall.ico'
     $link.WindowStyle = 7   # minimized: the console only flashes by
