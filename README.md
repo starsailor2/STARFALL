@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-Setup.exe"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/starsailor2/STARFALL/releases/download/v0.1.1/Starfall-0.1.1-Setup.exe"><b>Download for Windows</b></a> ·
   <a href="#-quick-start">Install</a> ·
   <a href="#-see-it-work">See it work</a> ·
   <a href="#-how-it-works">How it works</a> ·
@@ -82,21 +82,21 @@ connections open for 60 s and opens the connection while you are still talking.
 
 Starfall runs on 64-bit Windows 10 or 11 and needs no administrator rights. Pick one of these ways to install it.
 
-**Latest release: [Starfall 0.1.0](https://github.com/starsailor2/STARFALL/releases/tag/v0.1.0)**
+**Latest release: [Starfall 0.1.1](https://github.com/starsailor2/STARFALL/releases/tag/v0.1.1)**
 
 | File | Size | What it is |
 |---|---|---|
-| [**Starfall-0.1.0-Setup.exe**](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-Setup.exe) | 2.8 MB | The installer: run it and follow the steps |
-| [**Starfall-0.1.0-win-x64.zip**](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-win-x64.zip) | 1 MB | The same app as a zip: unzip it and double-click `Starfall.cmd` |
-| [SHA256SUMS.txt](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/SHA256SUMS.txt) | | Checksums of both files |
+| [**Starfall-0.1.1-Setup.exe**](https://github.com/starsailor2/STARFALL/releases/download/v0.1.1/Starfall-0.1.1-Setup.exe) | 2.8 MB | The installer: run it and follow the steps |
+| [**Starfall-0.1.1-win-x64.zip**](https://github.com/starsailor2/STARFALL/releases/download/v0.1.1/Starfall-0.1.1-win-x64.zip) | 1 MB | The same app as a zip: unzip it and double-click `Starfall.cmd` |
+| [SHA256SUMS.txt](https://github.com/starsailor2/STARFALL/releases/download/v0.1.1/SHA256SUMS.txt) | | Checksums of both files |
 
 Older versions and their notes are on the [releases page](https://github.com/starsailor2/STARFALL/releases).
 
 | | How | Best for |
 |---|---|---|
-| **Installer** | Download [Starfall-0.1.0-Setup.exe](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-Setup.exe) and run it | Most people |
+| **Installer** | Download [Starfall-0.1.1-Setup.exe](https://github.com/starsailor2/STARFALL/releases/download/v0.1.1/Starfall-0.1.1-Setup.exe) and run it | Most people |
 | **One command** | `irm https://raw.githubusercontent.com/starsailor2/STARFALL/main/install.ps1 \| iex` in PowerShell | People who like a terminal |
-| **Zip** | Download [Starfall-0.1.0-win-x64.zip](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-win-x64.zip), unzip it and double-click `Starfall.cmd` | A portable copy in a folder you choose |
+| **Zip** | Download [Starfall-0.1.1-win-x64.zip](https://github.com/starsailor2/STARFALL/releases/download/v0.1.1/Starfall-0.1.1-win-x64.zip), unzip it and double-click `Starfall.cmd` | A portable copy in a folder you choose |
 | **Source** | `git clone`, then `setup.ps1` (see below) | Changing Starfall itself |
 
 All three release options install the same package. On first setup they download about 1 GB: Python, the Freefall

@@ -2,6 +2,17 @@
 
 Each version's section becomes its GitHub Release notes.
 
+## 0.1.1
+
+**Local models.** Starfall can now run on a model on your own PC, through [Ollama](https://ollama.com) or
+[LM Studio](https://lmstudio.ai). Right-click the star, open **Settings**, and look under **Local models**:
+Starfall lists the models your running server offers, and you can pick one as the fast or the deep model. If
+your server is not on its usual port, type its address there. Steps look at your screen, so choose a model that
+can see images (for example `qwen3-vl`). If the server is not running, Starfall uses your other model instead.
+
+**Updating from 0.1.0:** run `starfall update` in any terminal, or run `Starfall-0.1.1-Setup.exe` below over
+your current install. Your settings, voiceprint, downloaded speech models and API keys stay as they are.
+
 ## 0.1.0
 
 The first release of Starfall: a voice assistant for Windows. Click the star, say what you want, and watch it
