@@ -89,6 +89,7 @@ Step 'Checksums'
 $sums = Get-ChildItem $Dist -File | Where-Object { $_.Name -match "^Starfall-$([regex]::Escape($Version))-.+\.(zip|exe)$" } | ForEach-Object {
     "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
 }
-[IO.File]::WriteAllLines((Join-Path $Dist 'SHA256SUMS.txt'), [string[]]$sums)
+# Unix line endings, so that sha256sum -c (Git Bash, Linux) reads it as well as install.ps1 does.
+[IO.File]::WriteAllText((Join-Path $Dist 'SHA256SUMS.txt'), (($sums -join "`n") + "`n"))
 $sums | ForEach-Object { Write-Host "   $_" }
 Remove-Item $Stage -Recurse -Force
