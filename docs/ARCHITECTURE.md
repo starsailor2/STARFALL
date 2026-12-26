@@ -380,7 +380,7 @@ Starfall's additions around that gate:
 | Piece | Behaviour | Where |
 |---|---|---|
 | Defaults | `fast_model` = `openai:gpt-6-luna`, `deep_model` = `chatgpt:default` (Codex) | [starfall.py:40](../desktop/starfall.py#L40) |
-| Fast model | The chosen fast model if it is an API vendor with a key; else the first API model in `CATALOG` with a key; else the deep model | `fast_model` [starfall.py:616](../desktop/starfall.py#L616) |
+| Fast model | The chosen fast model if it is an API vendor with a key, or a local one (`ollama`, `lmstudio`); else the first API model in `CATALOG` with a key; else the deep model | `fast_model` [starfall.py:616](../desktop/starfall.py#L616) |
 | Depth | From the intent reply; otherwise `session_router.depth` (regex: research, analyse, compare, write an essay…) | [starfall.py:464](../desktop/starfall.py#L464), [session_router.py:27](../desktop/session_router.py#L27) |
 | Chain | fast: `[fast, deep]`; deep: `[deep, fast]`; duplicates removed | `chain` [starfall.py:623](../desktop/starfall.py#L623) |
 | Intent | Always the fast model alone, no fallback chain; on error or timeout the local rules decide | [starfall.py:394](../desktop/starfall.py#L394) |
@@ -401,6 +401,13 @@ Credential Manager ([providers.py:100](../desktop/providers.py#L100)), so an env
 key: `codex.exe` is taken from `desktop/codex` or the npm global install (or `FREEFALL_CODEX_BIN`) only if its ACL
 lets no one else write it ([windows_codex.py:92](../desktop/windows_codex.py#L92)), and you sign in once with
 `codex login`.
+
+**Local models.** Settings lists the models a running Ollama or LM Studio server offers (`local_models`: a
+`GET <address>/models` with a 0.5 s timeout, no proxy) next to the API models. An address you change is saved as
+`local_urls` in settings; `worker_env` hands it to the workers as `FREEFALL_OLLAMA_BASE_URL` /
+`FREEFALL_LMSTUDIO_BASE_URL`, which the engine reads (an environment variable already set wins). Saving a changed
+address outside a session restarts the workers so they pick it up. A local server that is not running fails over like
+any network error.
 
 ## 6. Session log
 

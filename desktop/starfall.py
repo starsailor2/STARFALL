@@ -45,6 +45,7 @@ BG, PANEL, BORDER, TEXT, MUTED, DIM, ACCENT = '#191919', '#242424', '#373737', '
 DEFAULTS = {'fast_model': 'openai:gpt-6-luna', 'deep_model': 'chatgpt:default', 'input_device_name': '',
             'all_allowed': False}
 API_VENDORS = ('openai', 'anthropic', 'gemini', 'openrouter')
+LOCAL_VENDORS = tuple(models.LOCAL_SERVERS)  # Ollama, LM Studio: models on this PC, chosen in Settings
 YES = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|play it|play|please|alright|go on|continue|confirm)\b", re.I)
 # Sounds that are never requests on their own: ignored quietly.
 FILLER = re.compile(r"(?:yes|yeah|yep|no|nope|ok|okay|hmm+|mm+|uh+|um+|ah+|oh|right|sure|thanks|thank you|nice|cool|wow|alright)")
@@ -1008,10 +1009,11 @@ class Starfall:
 
     # ---- models ----------------------------------------------------------------
     def fast_model(self):
-        """The quick model: the chosen API model if it has a key, else any API model with a key."""
+        """The quick model: the chosen API model if it has a key, or the chosen local model; else any API model
+        with a key. A local server that is not running fails over to the deep model like any outage."""
         env = models.worker_env()
         for spec in [self.settings.get('fast_model', '')] + [spec for _, spec, _, kind in models.CATALOG if kind == 'api']:
-            if spec and models.vendor(spec) in API_VENDORS and models.usable(spec, env):return spec
+            if spec and models.vendor(spec) in API_VENDORS + LOCAL_VENDORS and models.usable(spec, env):return spec
         return self.settings.get('deep_model') or 'chatgpt:default'
 
     def chain(self, depth=None):
@@ -1035,7 +1037,8 @@ class Starfall:
     def worker(self, flag, on_exit):
         proc = subprocess.Popen([str(PYTHON), '-I', '-B', str(ROOT/'desktop/worker.py'), flag], cwd=str(ROOT),
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                                encoding='utf-8', creationflags=NO_WINDOW, bufsize=1, env=models.worker_env())
+                                encoding='utf-8', creationflags=NO_WINDOW, bufsize=1,
+                                env=models.worker_env(local_urls=self.settings.get('local_urls')))
         def read():
             for line in proc.stdout:
                 try:item = json.loads(line)
@@ -1193,9 +1196,10 @@ class Starfall:
                 self.stop_speech(); self.set_star('idle')
             if self.session and self.speech:self.speech = False; self.root.after(1000, self.start_speech)  # restart and keep listening
         elif kind == 'chat_worker_exited':
-            if self.chat_worker and self.chat_worker.pid == event.get('pid'):self.chat_worker = None
+            current = self.chat_worker and self.chat_worker.pid == event.get('pid')  # not one Settings retired
+            if current:self.chat_worker = None
             record = self.runs.get(self.run_id)
-            if record and record['mode'] == 'chat':
+            if current and record and record['mode'] == 'chat':
                 self.events.put({'type': 'result', '_run_id': self.run_id, 'status': 'error', 'summary': 'The chat worker stopped. Say it again.'})
         elif kind == 'desktop_worker_exited':
             if self.desktop_worker and self.desktop_worker.pid == event.get('pid'):self.desktop_worker = None; self.desktop_share = None
@@ -1274,11 +1278,35 @@ class Starfall:
                      anchor='w', justify='left', wraplength=520).pack(fill='x', padx=24, pady=pady)
         label('Settings', 18, TEXT, True, (20, 12))
         api = [spec for _, spec, _, kind in models.CATALOG if kind == 'api']
-        label('Fast model: opening, clicking, typing, short answers (an API model)')
+        saved_urls = self.settings.get('local_urls') or {}
+        label('Fast model: opening, clicking, typing, short answers (an API model or a local one)')
         fast = ttk.Combobox(win, values=api); fast.set(self.settings.get('fast_model', '')); fast.pack(fill='x', padx=24, pady=(0, 10))
         label('Deep model: research, comparing, writing, planning')
         deep = ttk.Combobox(win, values=['chatgpt:default'] + api); deep.set(self.settings.get('deep_model', 'chatgpt:default'))
         deep.pack(fill='x', padx=24, pady=(0, 14))
+        label('Local models: Ollama or LM Studio on this PC. Their models join the lists above.', pady=(0, 6))
+        local = tk.Frame(win, bg=BG); local.pack(fill='x', padx=24)
+        addresses = {}
+        for row, (v, title) in enumerate((('ollama', 'Ollama'), ('lmstudio', 'LM Studio'))):
+            tk.Label(local, text=title, bg=BG, fg=TEXT, width=14, anchor='w').grid(row=row, column=0, sticky='w', pady=3)
+            entry = addresses[v] = tk.Entry(local, bg=PANEL, fg=TEXT, insertbackground=ACCENT, relief='flat', width=30)
+            entry.insert(0, saved_urls.get(v) or models.LOCAL_SERVERS[v]); entry.grid(row=row, column=1, padx=6, ipady=3, sticky='w')
+        found = tk.Label(local, bg=BG, fg=DIM, anchor='w', font=('Segoe UI', 9))
+        found.grid(row=2, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        def find_local():
+            """Ask each server for its models (a quick local request): they join both lists."""
+            specs, notes = [], []
+            for v, entry in addresses.items():
+                names = models.local_models(v, models.local_url(v, entry.get()))
+                specs += names or [spec for _, spec, _, kind in models.CATALOG if kind == 'local' and models.vendor(spec) == v]
+                notes.append(f"{'Ollama' if v == 'ollama' else 'LM Studio'}: "
+                             + (f'{len(names)} model' + ('s' if len(names) != 1 else '') if names else 'not running'))
+            fast.configure(values=api + specs); deep.configure(values=['chatgpt:default'] + api + specs)
+            found.configure(text='  ·  '.join(notes))
+        tk.Button(local, text='Find models', command=find_local, bg=PANEL, fg=TEXT, relief='flat', padx=8).grid(
+            row=0, column=2, rowspan=2, padx=2)
+        find_local()
+        tk.Frame(win, bg=BG, height=10).pack()
         label('API keys: kept encrypted in Windows Credential Manager, never in files', pady=(0, 6))
         keys = tk.Frame(win, bg=BG); keys.pack(fill='x', padx=24)
         for row, (name, title) in enumerate((('OPENAI_API_KEY', 'OpenAI'), ('ANTHROPIC_API_KEY', 'Anthropic'),
@@ -1306,10 +1334,19 @@ class Starfall:
         self.test_label = tk.Label(win, text='', bg=BG, fg=TEXT, font=('Consolas', 9), anchor='w', justify='left')
         self.test_label.pack(fill='x', padx=24, pady=(14, 0))
         def apply():
-            old_device = self.settings.get('input_device_name')
+            old_device, old_urls = self.settings.get('input_device_name'), self.settings.get('local_urls') or {}
+            urls = {v: models.local_url(v, entry.get()) for v, entry in addresses.items()}
+            urls = {v: url for v, url in urls.items() if url != models.LOCAL_SERVERS[v]}  # only addresses you changed
             self.settings.update(fast_model=fast.get().strip(), deep_model=deep.get().strip() or 'chatgpt:default',
-                                 input_device_name='' if mic.get() == default else mic.get())
+                                 input_device_name='' if mic.get() == default else mic.get(), local_urls=urls)
             self.save()
+            if urls != old_urls and not self.session:  # workers read the addresses when they start: start new ones
+                proc, self.chat_worker = self.chat_worker, None
+                if proc:
+                    try:proc.stdin.close()  # EOF: the worker stops and exits
+                    except OSError:pass
+                    self.ensure_chat_worker()
+                self.close_desktop_worker()
             if not self.session and old_device != self.settings['input_device_name']:
                 self.stop_speech()
                 self.arm_standby()

@@ -13,8 +13,10 @@ answering, so a half-finished plan is never replayed on another model.
 import asyncio
 import ctypes
 from ctypes import wintypes
+import json
 import os
 import re
+import urllib.request
 
 # label, default spec, environment variable for the key (None: no key), kind
 CATALOG=[
@@ -32,6 +34,8 @@ KEY_VARS={'anthropic':'ANTHROPIC_API_KEY','claude':'ANTHROPIC_API_KEY','openai':
           'openrouter':'OPENROUTER_API_KEY','deepseek':'DEEPSEEK_API_KEY'}
 LOCAL={'ollama','lmstudio','vllm','openai-compatible','fake'}
 SUBSCRIPTION={'chatgpt','codex'}
+# Local servers Settings can find models on, and their default addresses (the engine's too)
+LOCAL_SERVERS={'ollama':'http://localhost:11434/v1','lmstudio':'http://localhost:1234/v1'}
 DEFAULT_CHAIN=['chatgpt:default']
 
 
@@ -97,14 +101,39 @@ def key_hint(env_name):
     return ('…'+value[-4:]) if value else ''
 
 
-def worker_env(base=None):
-    """Environment for Starfall's own worker processes: saved keys added."""
+def worker_env(base=None,local_urls=None):
+    """Environment for Starfall's own worker processes: saved keys added, and the local
+    servers' addresses from Settings (FREEFALL_<VENDOR>_BASE_URL, which the engine reads)."""
     env=dict(os.environ if base is None else base)
     for name in sorted(set(KEY_VARS.values())):
         if not env.get(name):
             value=load_key(name)
             if value:env[name]=value
+    for v,url in (local_urls or {}).items():
+        var=base_url_var(v)
+        if url and url!=LOCAL_SERVERS.get(v) and not env.get(var):env[var]=url
     return env
+
+
+def base_url_var(v):return f"FREEFALL_{v.upper().replace('-','_')}_BASE_URL"
+
+
+def local_url(v,text):
+    """A local server's address as typed ('localhost:11434', 'http://pc:1234/v1/') -> its /v1 base URL."""
+    text=(text or '').strip().rstrip('/')
+    if not text:return LOCAL_SERVERS[v]
+    if '://' not in text:text='http://'+text
+    return text if text.endswith('/v1') else text+'/v1'
+
+
+def local_models(v,base_url,timeout=0.5):
+    """The models a running Ollama or LM Studio server offers, as specs; [] when it is not running."""
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a local server, never via a proxy
+    try:
+        with opener.open(base_url.rstrip('/')+'/models',timeout=timeout) as reply:data=json.load(reply)
+    except (OSError,ValueError):return []
+    items=data.get('data') if isinstance(data,dict) else None
+    return [f"{v}:{m['id']}" for m in items or [] if isinstance(m,dict) and isinstance(m.get('id'),str) and m['id']]
 
 
 def usable(spec,env=None):

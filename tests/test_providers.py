@@ -76,6 +76,32 @@ class Chain(unittest.TestCase):
         self.assertEqual(models.load_key(name),'')
 
 
+class LocalModels(unittest.TestCase):
+    def test_addresses_as_typed_become_v1_base_urls(self):
+        self.assertEqual(models.local_url('ollama',''),'http://localhost:11434/v1')
+        self.assertEqual(models.local_url('ollama','localhost:11500'),'http://localhost:11500/v1')
+        self.assertEqual(models.local_url('lmstudio','http://pc.lan:1234/v1/'),'http://pc.lan:1234/v1')
+    def test_changed_addresses_reach_workers_and_the_environment_wins(self):
+        env=models.worker_env({},{'ollama':'http://localhost:11500/v1','lmstudio':models.LOCAL_SERVERS['lmstudio']})
+        self.assertEqual(env['FREEFALL_OLLAMA_BASE_URL'],'http://localhost:11500/v1')
+        self.assertNotIn('FREEFALL_LMSTUDIO_BASE_URL',env)  # the default needs no variable
+        env=models.worker_env({'FREEFALL_OLLAMA_BASE_URL':'http://mine/v1'},{'ollama':'http://localhost:11500/v1'})
+        self.assertEqual(env['FREEFALL_OLLAMA_BASE_URL'],'http://mine/v1')
+    def test_models_listed_by_a_running_server_and_none_when_stopped(self):
+        import http.server,threading
+        class Models(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body=json.dumps({'data':[{'id':'qwen3-vl:4b'},{'id':'llama3.2'},{'nope':1}]}).encode()
+                self.send_response(200 if self.path=='/v1/models' else 404);self.end_headers();self.wfile.write(body)
+            def log_message(self,*a):pass
+        server=http.server.HTTPServer(('127.0.0.1',0),Models)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        url=f'http://127.0.0.1:{server.server_port}/v1'
+        try:self.assertEqual(models.local_models('ollama',url),['ollama:qwen3-vl:4b','ollama:llama3.2'])
+        finally:server.shutdown();server.server_close()
+        self.assertEqual(models.local_models('ollama',url),[])
+
+
 class ClaudeTuning(unittest.TestCase):
     def test_claude_5_requests_get_room_to_think_and_low_effort(self):
         models.install()

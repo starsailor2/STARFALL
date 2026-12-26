@@ -355,6 +355,11 @@ sentences it can't attribute to you instead of acting on them. Measure your own 
 The fast and deep models stand in for each other when one is unavailable (usage limit, outage, missing key). With no
 API key saved, the fast jobs go to the deep model.
 
+**Local models.** Either model can run on your PC with [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai).
+In Settings, under *Local models*, Starfall lists the models a running server offers; pick one as the fast or deep
+model. Change the address if the server is not on its default port. Steps look at the screen, so pick a vision model
+(for example `qwen3-vl`). If the server is not running, requests go to the other model.
+
 ## 🔒 Privacy and safety
 
 - **Audio stays on your PC.** Speech recognition and the voiceprint run locally. The audio of a sentence exists only in
