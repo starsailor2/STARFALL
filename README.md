@@ -78,36 +78,66 @@ connections open for 60 s and opens the connection while you are still talking.
 
 ## ⚡ Quick start
 
-**One command.** Open PowerShell (not as administrator) and paste:
+Starfall runs on 64-bit Windows 10 or 11 and needs no administrator rights. Pick one of these ways to install it:
 
-```powershell
-irm https://raw.githubusercontent.com/starsailor2/STARFALL/main/install.ps1 | iex
-```
+| | How | Best for |
+|---|---|---|
+| **Installer** | Download `Starfall-<version>-Setup.exe` from the [latest release](https://github.com/starsailor2/STARFALL/releases/latest) and run it | Most people |
+| **One command** | `irm https://raw.githubusercontent.com/starsailor2/STARFALL/main/install.ps1 \| iex` in PowerShell | People who like a terminal |
+| **Zip** | Download `Starfall-<version>-win-x64.zip` from the [latest release](https://github.com/starsailor2/STARFALL/releases/latest), unzip it and double-click `Starfall.cmd` | A portable copy in a folder you choose |
+| **Source** | `git clone`, then `setup.ps1` (see below) | Changing Starfall itself |
 
-This puts Starfall in `%USERPROFILE%\Starfall` (with git if you have it, otherwise as a zip) and runs `setup.ps1` there.
-To use another folder, run `$env:STARFALL_DIR = 'D:\Starfall'` first. To use a ChatGPT plan through the Codex CLI,
-run `$env:STARFALL_CODEX = '1'` first. For the native, faster star (it installs Rust for your user), run
-`$env:STARFALL_RUST = '1'` first. Run the command again to update.
+All three release options install the same package. On first setup they download about 1 GB: Python, the Freefall
+engine and the speech models, each from its own publisher and checksum-verified. The package already contains the
+native face and the browser helper, so you don't need Rust or a compiler.
+
+The installer and the one command put Starfall in `%USERPROFILE%\Starfall`. They also add a **Start Menu shortcut**
+and the **`starfall` command**. Those two are the only changes made outside that folder, and uninstalling removes
+them.
+
+> **"Windows protected your PC"?** The installer is not code-signed yet. Choose **More info → Run anyway**, or
+> first compare the file with the release's `SHA256SUMS.txt` by running `Get-FileHash .\Starfall-*-Setup.exe`.
 
 <details>
-<summary><b>Or step by step with git</b></summary>
+<summary><b>One-command options</b></summary>
+
+Set any of these in the same PowerShell window before running the command:
 
 ```powershell
-git clone https://github.com/starsailor2/STARFALL.git
-cd STARFALL
-powershell -ExecutionPolicy Bypass -File setup.ps1
+$env:STARFALL_DIR = 'D:\Starfall'     # another folder
+$env:STARFALL_VERSION = '0.1.0'       # a given release; 'main' = the newest source, built on your PC
+$env:STARFALL_CODEX = '1'             # also use a ChatGPT plan through the Codex CLI
+$env:STARFALL_PACKAGE = 'C:\Downloads\Starfall-0.1.0-win-x64.zip'   # install a package you already downloaded
 ```
 
 </details>
 
-<details>
-<summary><b>Or without git (download the ZIP)</b></summary>
+### The `starfall` command
 
-1. On GitHub: **Code → Download ZIP**, then unzip it, for example to `D:\Starfall`.
-2. In that folder, right-click an empty spot → **Open in Terminal**, then run:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File setup.ps1
-   ```
+| Command | What it does |
+|---|---|
+| `starfall` | Starts Starfall: the star appears at the bottom right |
+| `starfall stop` | Stops it, and only its own programs |
+| `starfall update` | Installs the latest release. Your settings, voiceprint and downloads stay. `starfall update 0.1.0` installs a given version |
+| `starfall version` | Shows this version and the latest one on GitHub |
+| `starfall doctor` | Checks every part (Python, engine, models, helper, face, microphone) and changes nothing |
+| `starfall setup -Codex` | Runs `setup.ps1` again with its options |
+| `starfall uninstall` | Removes Starfall, its shortcut and the command. API keys stay in Windows Credential Manager |
+
+You can also uninstall from **Settings → Apps** if you used the installer.
+
+<details>
+<summary><b>From source, with git</b></summary>
+
+```powershell
+git clone https://github.com/starsailor2/STARFALL.git
+cd STARFALL
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Rust
+powershell -ExecutionPolicy Bypass -File tools\starfall.ps1 register   # optional: Start Menu + the starfall command
+```
+
+`-Rust` installs Rust for your user so that `setup.ps1` builds the native face. Without it, Starfall draws its
+star with Python.
 
 </details>
 
@@ -136,9 +166,9 @@ Nothing is installed system-wide: there are no services and no PATH or registry 
 | Memory | 8 GB RAM. Idle, Starfall uses about 110 MB and about 0.5 % of one CPU core. The speech model (about 0.84 GB) loads on your first click: the microphone opens in about 1.6 s and keeps what you say while it loads (5-8 s), and it is freed 5 minutes after you stop. Set `"keep_hearing_loaded": true` in `state/settings.json` to keep it loaded A session adds the desktop worker and, with a ChatGPT plan, one Codex app-server (about 60 MB) that stops when the session ends |
 | Disk | About 1 GB, plus 0.5 GB for the optional Codex CLI and 0.9 GB for the optional bench models |
 | Microphone | Any: laptop, wired or Bluetooth headset. Starfall follows the one Windows is using |
-| Python | [uv](https://docs.astral.sh/uv/) (recommended, because it fetches Python 3.12 itself) or Python 3.12 with Tk |
+| Python | Nothing to install: setup uses [uv](https://docs.astral.sh/uv/) or Python 3.12 if you have them, otherwise it fetches uv (checksum-verified) and Python 3.12 into the Starfall folder |
 | Browser | Google Chrome as the default browser works best. Edge works too |
-| Optional: Rust | For the native face: the star appears in about 0.2 s (0.5–0.6 s otherwise) and animates at 60 fps. `setup.ps1 -Rust` installs it; no Visual Studio needed |
+| Optional: Rust | Only when building from source: release packages already include the native face (the star appears in about 0.2 s and animates at 60 fps). `setup.ps1 -Rust` installs it; no Visual Studio needed |
 | A model | At least one: an **API key** for OpenAI, Anthropic, Google Gemini or OpenRouter, and/or a **ChatGPT plan** through the [Codex CLI](https://github.com/openai/codex) (needs Node.js) |
 
 It also uses parts that come with Windows: the .NET Framework 4 compiler (to build the browser helper), `tar` and
@@ -436,6 +466,8 @@ keep the window in front and leave the mouse alone while it works.
 | Path | What it is |
 |---|---|
 | `install.ps1`, `setup.ps1`, `Starfall.cmd`, `requirements.txt` | One-command installer, setup, launcher, Python requirements |
+| `bin/starfall.cmd`, `tools/starfall.ps1` | The `starfall` command: start, stop, update, version, doctor, setup, uninstall |
+| `VERSION`, `CHANGELOG.md`, `tools/package.ps1`, `installer/Starfall.iss`, `.github/workflows/release.yml` | Releases: the version, its notes, the zip and the installer, and the workflow that publishes them |
 | `face/` | The native face in Rust (`starfall-face.exe`): the button, the star's states, notes, approvals and the glow at 60 fps; it starts the brain ([ARCHITECTURE.md § 9](docs/ARCHITECTURE.md#9-the-native-face-face-rust)) |
 | `desktop/face_link.py` | The brain's side of the face: the same HUD interface, sent as JSON lines |
 | `desktop/starfall.py` | The app: the star, the session, understanding, step plans, model routing, workers, settings |
@@ -466,6 +498,34 @@ cd face; cargo test --release                                                   
 
 [TESTING.md](TESTING.md) covers the hearing benches on your own recordings, live session reports and the targets
 every change is tuned against.
+
+## 📦 Releasing a version
+
+A pushed version tag builds and publishes the release on GitHub Actions
+([release.yml](.github/workflows/release.yml)):
+
+1. Set the new version in `VERSION` (for example `0.2.0`) and add a `## 0.2.0` section to `CHANGELOG.md`. That
+   section becomes the release notes.
+2. Commit the change, then run `git tag v0.2.0` and `git push origin main v0.2.0`.
+
+The workflow then:
+
+- checks that the tag matches `VERSION`;
+- sets up the app the way a user's PC does (everything except the speech models);
+- runs the unit tests;
+- builds the package with `tools/package.ps1 -Installer`;
+- publishes `Starfall-0.2.0-win-x64.zip`, `Starfall-0.2.0-Setup.exe` and `SHA256SUMS.txt` as the release.
+
+From then on, `install.ps1` and `starfall update` install the new release.
+
+To build the same package on your PC, run `powershell -ExecutionPolicy Bypass -File tools\package.ps1`. Add
+`-Installer` if [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later is installed. The files go to `dist\`. To try an
+install of the package without publishing it:
+
+```powershell
+$env:STARFALL_DIR = "$env:TEMP\starfall-try"; $env:STARFALL_PACKAGE = 'dist\Starfall-0.1.0-win-x64.zip'
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
 
 ## 📚 Documentation
 

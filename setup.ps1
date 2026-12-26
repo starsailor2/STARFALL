@@ -10,11 +10,16 @@ Safe to run again; finished parts are skipped.
 The native face (face/, Rust) draws the star at 60 fps; it is built when Rust is installed, otherwise Starfall
 draws its star with Python as before.
 
+A release package (GitHub Releases) already holds the native face and the browser helper, so Rust is not needed.
+If neither uv nor Python 3.12 is installed, setup fetches uv (checksum-verified) and Python 3.12 into runtime\.
+
 Nothing is installed system-wide: no services, no PATH or registry changes. It all lives in this folder.
+(The installers add a Start Menu shortcut and the `starfall` command; `starfall uninstall` removes them.)
 #>
 param([switch]$Codex, [switch]$BenchModels, [switch]$SkipModels, [switch]$Rust)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without its progress bar
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Root = $PSScriptRoot
 $Python = Join-Path $Root '.venv\Scripts\python.exe'
 $Engine = Join-Path $Root 'runtime\PFiles64\Freefall\brain\python\python.exe'
@@ -22,14 +27,27 @@ $Models = Join-Path $Root 'hearing\models'
 $FreefallMsi = 'https://github.com/walidboulanouar/freefall/releases/download/v0.3.0/Freefall-windows-x64.msi'
 $FreefallSha256 = '3d8e58fe9de50db96f83176f8855cac56ed002b3a0c885660820832f03c96da9'
 $Asr = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models'
+$UvZip = 'https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip'
+$UvSha256 = '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f'
 $Speaker = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models'
+
+# A log of every run, for when setup runs in a window that closes (the installer) or a report is needed.
+try { Start-Transcript -Path (Join-Path $env:TEMP 'starfall-setup.log') -Force | Out-Null } catch { }
+Write-Host "Starfall setup in $Root (PowerShell $($PSVersionTable.PSVersion), $([IntPtr]::Size * 8)-bit)"
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 function Done($text) { Write-Host "   $text" -ForegroundColor Green }
 function Download($url, $out) {
     if (Test-Path $out) { return }
     Write-Host "   downloading $(Split-Path $url -Leaf)"
-    Invoke-WebRequest -Uri $url -OutFile "$out.part" -UseBasicParsing
+    for ($try = 1; ; $try++) {
+        try { Invoke-WebRequest -Uri $url -OutFile "$out.part" -UseBasicParsing; break }
+        catch {
+            if ($try -ge 3) { throw "Could not download $url ($($_.Exception.Message)). Check the connection and run setup again." }
+            Write-Host "   retrying ($($_.Exception.Message))" -ForegroundColor Yellow
+            Start-Sleep -Seconds (3 * $try)
+        }
+    }
     Move-Item "$out.part" $out -Force
 }
 function Model($name) {
@@ -47,13 +65,35 @@ if (-not [Environment]::Is64BitOperatingSystem -or [Environment]::OSVersion.Vers
 }
 
 Step 'Python environment (.venv, Python 3.12 with Tk)'
-$uv = Get-Command uv -ErrorAction SilentlyContinue
-if (-not (Test-Path $Python)) {
-    if ($uv) { & uv venv (Join-Path $Root '.venv') --python 3.12 }
-    elseif (Get-Command py -ErrorAction SilentlyContinue) { & py -3.12 -m venv (Join-Path $Root '.venv') }
-    else { throw 'Install uv (https://docs.astral.sh/uv/) or Python 3.12 (with Tk), then run setup.ps1 again.' }
+$uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
+$localUv = Join-Path $Root 'runtime\uv\uv.exe'
+if (-not $uv -and (Test-Path $localUv)) { $uv = $localUv }
+$py312 = $false
+if (-not $uv -and (Get-Command py -ErrorAction SilentlyContinue)) {
+    # Asked through cmd: in Windows PowerShell a native program's error text would stop this script.
+    & cmd /c 'py -3.12 -c "import tkinter" >nul 2>nul'; $py312 = -not $LASTEXITCODE
 }
-if ($uv) { & uv pip install -q --python $Python -r (Join-Path $Root 'requirements.txt') }
+if (-not $uv -and -not $py312) {
+    # Neither uv nor Python 3.12: fetch uv (one file, checksum-verified) and let it bring Python 3.12.
+    New-Item -ItemType Directory -Force (Split-Path $localUv) | Out-Null
+    $zip = Join-Path $env:TEMP 'starfall-uv.zip'
+    Download $UvZip $zip
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    if ($hash -ne $UvSha256) { Remove-Item $zip; throw "uv package checksum mismatch ($hash)" }
+    Expand-Archive $zip (Split-Path $localUv) -Force
+    Remove-Item $zip
+    $uv = $localUv
+}
+if ($uv -eq $localUv) {
+    # Our own uv keeps its Python inside this folder too.
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $Root 'runtime\python'
+}
+if (-not (Test-Path $Python)) {
+    if ($uv) { & $uv venv (Join-Path $Root '.venv') --python 3.12 }
+    else { & py -3.12 -m venv (Join-Path $Root '.venv') }
+    if ($LASTEXITCODE) { throw 'Could not create the Python environment.' }
+}
+if ($uv) { & $uv pip install -q --python $Python -r (Join-Path $Root 'requirements.txt') }
 else { & $Python -m pip install -q -r (Join-Path $Root 'requirements.txt') }
 & $Python -c "import tkinter, sherpa_onnx, sounddevice, soundfile, numpy, PIL"
 if ($LASTEXITCODE) { throw 'The Python environment is incomplete (tkinter and the requirements must import).' }
@@ -96,9 +136,15 @@ if (-not $SkipModels) {
 }
 
 Step 'Browser helper (built from desktop/BrowserControls.cs)'
-& (Join-Path $Root 'desktop\BuildBrowserControls.ps1')
-if ($LASTEXITCODE) { throw 'The browser helper did not build (needs the .NET Framework 4 compiler that ships with Windows).' }
-Done 'desktop/Starfall.BrowserControls.exe'
+$helper = Get-Item (Join-Path $Root 'desktop\Starfall.BrowserControls.exe') -ErrorAction SilentlyContinue
+$helperSource = Get-Item (Join-Path $Root 'desktop\BrowserControls.cs')
+if ($helper -and $helper.LastWriteTimeUtc -ge $helperSource.LastWriteTimeUtc) {
+    Done 'desktop/Starfall.BrowserControls.exe is up to date'
+} else {
+    & (Join-Path $Root 'desktop\BuildBrowserControls.ps1')
+    if ($LASTEXITCODE) { throw 'The browser helper did not build (needs the .NET Framework 4 compiler that ships with Windows).' }
+    Done 'desktop/Starfall.BrowserControls.exe'
+}
 
 Step 'Native face (face/, Rust: the star, notes and glow at 60 fps)'
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
@@ -117,7 +163,12 @@ if (-not (Test-Path $cargo) -and $Rust) {
     $code = $LASTEXITCODE; Remove-Item $init
     if ($code) { throw 'Installing Rust failed.' }
 }
-if (Test-Path $cargo) {
+$face = Get-Item (Join-Path $Root 'desktop\starfall-face.exe') -ErrorAction SilentlyContinue
+$faceSource = Get-ChildItem (Join-Path $Root 'face') -Recurse -File -Include *.rs, Cargo.toml, Cargo.lock |
+    Where-Object { $_.FullName -notlike '*\target\*' } | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+if ($face -and $faceSource -and $face.LastWriteTimeUtc -ge $faceSource.LastWriteTimeUtc) {
+    Done 'desktop/starfall-face.exe is up to date'
+} elseif (Test-Path $cargo) {
     # face/rust-toolchain.toml pins the GNU toolchain: it links on its own, no Visual Studio needed
     $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # cargo reports progress on stderr
     & $rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal 2>&1 | Out-Null
@@ -132,6 +183,8 @@ if (Test-Path $cargo) {
     } else {
         Write-Host '   the native face did not build (run: cargo build --release in face\); Starfall draws its star with Python' -ForegroundColor Yellow
     }
+} elseif (Test-Path (Join-Path $Root 'desktop\starfall-face.exe')) {
+    Done 'desktop/starfall-face.exe (ready-built, from the release package)'
 } else {
     Write-Host '   skipped: Rust is not installed (add -Rust to install it); Starfall draws its star with Python' -ForegroundColor Yellow
 }

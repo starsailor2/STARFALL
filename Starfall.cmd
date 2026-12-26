@@ -1,12 +1,18 @@
 @echo off
-rem Starfall: click the star, talk, watch it work. Run setup.ps1 once first.
+rem Starfall: click the star, talk, watch it work. The first start sets it up (about 1 GB of downloads).
 cd /d "%~dp0"
 if not exist "%~dp0.venv\Scripts\pythonw.exe" (
-  echo Starfall is not set up yet. Run:  powershell -ExecutionPolicy Bypass -File setup.ps1
-  pause
-  exit /b 1
+  echo Starfall is not set up yet. Setting it up now: about 1 GB of downloads, a few minutes.
+  echo.
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1"
+  if errorlevel 1 (
+    echo.
+    echo Setup stopped. Read the message above, then start Starfall.cmd again.
+    pause
+    exit /b 1
+  )
 )
-rem The native face (Rust, built by setup.ps1) draws the star at 60 fps and starts the brain itself.
+rem The native face (Rust) draws the star at 60 fps and starts the brain itself.
 if exist "%~dp0desktop\starfall-face.exe" (
   start "" "%~dp0desktop\starfall-face.exe"
   exit /b 0

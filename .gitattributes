@@ -8,3 +8,4 @@
 *.jpg binary
 *.gif binary
 *.mp4 binary
+*.iss text eol=crlf

@@ -33,3 +33,6 @@ desktop.ini
 
 # Rust build output (setup.ps1 builds face/ into desktop/starfall-face.exe)
 face/target/
+
+# Release packages (tools/package.ps1)
+dist/

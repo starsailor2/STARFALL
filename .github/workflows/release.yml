@@ -1,0 +1,69 @@
+# Publishes a GitHub Release when a version tag is pushed:
+#   1. edit VERSION and add a "## <version>" section to CHANGELOG.md
+#   2. git tag v<version> && git push origin main v<version>
+# The release gets Starfall-<version>-win-x64.zip, Starfall-<version>-Setup.exe and SHA256SUMS.txt.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches VERSION
+        run: |
+          $version = (Get-Content VERSION | Select-Object -First 1).Trim()
+          if ("v$version" -ne '${{ github.ref_name }}') { throw "Tag ${{ github.ref_name }} does not match VERSION ($version)" }
+          "VERSION=$version" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Set up like a user would (everything but the speech models)
+        run: powershell -ExecutionPolicy Bypass -File setup.ps1 -SkipModels -Rust
+
+      - name: Tests
+        run: |
+          $python = 'runtime\PFiles64\Freefall\brain\python\python.exe'
+          $failed = @()
+          foreach ($test in Get-ChildItem tests -Filter 'test_*.py') {
+            Write-Host "== $($test.Name)"
+            & $python $test.FullName
+            if ($LASTEXITCODE) { $failed += $test.Name }
+          }
+          if ($failed) { throw "Failed: $($failed -join ', ')" }
+
+      - name: Inno Setup
+        run: |
+          # Installs it, or updates an older one (the script needs Inno Setup 6.3 or later; 7 works too).
+          choco upgrade innosetup -y --no-progress
+          if ($LASTEXITCODE) { throw 'Inno Setup could not be installed' }
+
+      - name: Package
+        run: powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Installer
+
+      - name: Release notes
+        run: |
+          $lines = Get-Content CHANGELOG.md -Encoding UTF8
+          $start = [array]::IndexOf($lines, "## $env:VERSION")
+          if ($start -lt 0) { throw "CHANGELOG.md has no '## $env:VERSION' section" }
+          $notes = @()
+          for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notmatch '^## '; $i++) { $notes += $lines[$i] }
+          [IO.File]::WriteAllLines("$PWD\dist\notes.md", [string[]]$notes)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '${{ github.ref_name }}' `
+            "dist\Starfall-$env:VERSION-win-x64.zip" "dist\Starfall-$env:VERSION-Setup.exe" dist\SHA256SUMS.txt `
+            --title "Starfall $env:VERSION" --notes-file dist\notes.md
+          if ($LASTEXITCODE) { throw 'gh release create failed' }
