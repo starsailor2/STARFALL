@@ -173,80 +173,90 @@ pub fn layer(pm: &mut Pixmap, top: &Pixmap, x: i32, y: i32) {
 }
 
 /// The button at the bottom right: dark disc with the sparkle; a warm ring while a session is on.
-pub fn button(state: Button, hover: bool) -> Pixmap {
+pub fn button(state: Button, hover: bool) -> Pixmap { button_at(state, hover, 1.0) }
+
+/// A blur radius `r` at `k` times the size.
+fn radius(r: f32, k: f32) -> usize { (r * k).round() as usize }
+
+/// The button at `k` times its size (k = 1 on screen; larger only for pictures, e.g. the README's).
+pub fn button_at(state: Button, hover: bool, k: f32) -> Pixmap {
     if state == Button::Standby {
-        let mut pm = button(Button::Idle, hover);
-        let (x, y) = (54.0, 54.0);
-        fill(&mut pm, &circle(x, y, 13.0), BG, 255);
-        fill(&mut pm, &circle(x, y, 11.0), [138, 230, 196], 255);
-        fill(&mut pm, &rounded(x - 2.5, y - 7.0, 5.0, 9.0, 2.5), BG, 255);
-        stroke(&mut pm, &arc(x, y - 1.0, 5.0, 0.0, 180.0), BG, 255, 1.6);
-        fill(&mut pm, &rounded(x - 0.8, y + 3.5, 1.6, 4.0, 0.8), BG, 255);
+        let mut pm = button_at(Button::Idle, hover, k);
+        let (x, y) = (54.0 * k, 54.0 * k);
+        fill(&mut pm, &circle(x, y, 13.0 * k), BG, 255);
+        fill(&mut pm, &circle(x, y, 11.0 * k), [138, 230, 196], 255);
+        fill(&mut pm, &rounded(x - 2.5 * k, y - 7.0 * k, 5.0 * k, 9.0 * k, 2.5 * k), BG, 255);
+        stroke(&mut pm, &arc(x, y - 1.0 * k, 5.0 * k, 0.0, 180.0), BG, 255, 1.6 * k);
+        fill(&mut pm, &rounded(x - 0.8 * k, y + 3.5 * k, 1.6 * k, 4.0 * k, 0.8 * k), BG, 255);
         return pm;
     }
-    let (s, pad) = (58.0, 6.0);
-    let mut pm = Pixmap::new(BUTTON, BUTTON).unwrap();
-    let mut shadow = Pixmap::new(BUTTON, BUTTON).unwrap();
-    fill(&mut shadow, &oval(pad, pad + 2.0, pad + s, pad + s + 2.0), [0, 0, 0], 120);
-    blur(&mut shadow, 3);
+    let (s, pad) = (58.0 * k, 6.0 * k);
+    let size = (BUTTON as f32 * k).round() as u32;
+    let mut pm = Pixmap::new(size, size).unwrap();
+    let mut shadow = Pixmap::new(size, size).unwrap();
+    fill(&mut shadow, &oval(pad, pad + 2.0 * k, pad + s, pad + s + 2.0 * k), [0, 0, 0], 120);
+    blur(&mut shadow, radius(3.0, k));
     layer(&mut pm, &shadow, 0, 0);
     let c = pad + s / 2.0;
     fill(&mut pm, &circle(c, c, s / 2.0), if hover { [34, 34, 42] } else { [24, 24, 30] }, 255);
-    stroke(&mut pm, &circle(c, c, s / 2.0 - 0.7), [255, 255, 255], if hover { 110 } else { 52 }, 1.3);
+    stroke(&mut pm, &circle(c, c, s / 2.0 - 0.7 * k), [255, 255, 255], if hover { 110 } else { 52 }, 1.3 * k);
     if state != Button::Idle {
         let colour = if state == Button::Listening { ACCENT } else { DEEP };
-        stroke(&mut pm, &circle(c, c, s / 2.0 - 2.0), colour, 222, 1.8);
+        stroke(&mut pm, &circle(c, c, s / 2.0 - 2.0 * k), colour, 222, 1.8 * k);
     }
-    let mut glow = Pixmap::new(BUTTON, BUTTON).unwrap();
+    let mut glow = Pixmap::new(size, size).unwrap();
     fill(&mut glow, &sparkle(c, c, s * 0.33, 2.6, 0.0), ACCENT, if state == Button::Idle { 110 } else { 170 });
-    blur(&mut glow, 3);
+    blur(&mut glow, radius(3.0, k));
     layer(&mut pm, &glow, 0, 0);
     let core = if state == Button::Idle { ACCENT } else { [255, 214, 170] };
     if hover && state != Button::Idle {
         // The lit star is also the stop control.
-        fill(&mut pm, &rounded(c - 8.0, c - 8.0, 16.0, 16.0, 4.0), core, 255);
+        fill(&mut pm, &rounded(c - 8.0 * k, c - 8.0 * k, 16.0 * k, 16.0 * k, 4.0 * k), core, 255);
     } else {
-        let size = if hover { 17.5 } else { 15.5 };
-        fill(&mut pm, &sparkle(c - 1.0, c + 1.0, size, 2.65, 0.0), core, 255);
-        fill(&mut pm, &sparkle(c + 10.5, c - 10.5, 4.7, 2.5, 0.0), [255, 235, 207], 255);
+        let star = if hover { 17.5 } else { 15.5 } * k;
+        fill(&mut pm, &sparkle(c - 1.0 * k, c + 1.0 * k, star, 2.65, 0.0), core, 255);
+        fill(&mut pm, &sparkle(c + 10.5 * k, c - 10.5 * k, 4.7 * k, 2.5, 0.0), [255, 235, 207], 255);
     }
     pm
 }
 
 /// The floating star alone (58 x 58). t: animation phase 0..1; voice: 0..1 (how loud you are).
-pub fn presence_star(state: State, t: f32, voice: f32) -> Pixmap {
-    let (s, w) = (30.0f32, STAR_BOX as u32);
+pub fn presence_star(state: State, t: f32, voice: f32) -> Pixmap { presence_star_at(state, t, voice, 1.0) }
+
+/// The floating star at `k` times its size (k = 1 on screen; larger only for pictures).
+pub fn presence_star_at(state: State, t: f32, voice: f32, k: f32) -> Pixmap {
+    let (s, w) = (30.0f32 * k, (STAR_BOX as f32 * k).round() as u32);
     let c = w as f32 / 2.0;
     let wave = (1.0 + (2.0 * PI * t).sin()) / 2.0;
     let colour = state.colour();
     let mut pm = Pixmap::new(w, w).unwrap();
     let mut shadow = Pixmap::new(w, w).unwrap();
     fill(&mut shadow, &oval(c - s * 0.42, c - s * 0.38, c + s * 0.42, c + s * 0.46), [0, 0, 0], 90);
-    blur(&mut shadow, 4);
+    blur(&mut shadow, radius(4.0, k));
     layer(&mut pm, &shadow, 0, 0);
     match state {
         State::Hearing => {
             // sound rings; a louder voice makes them brighter
-            for k in 0..2 {
-                let f = (t + k as f32 / 2.0) % 1.0;
+            for i in 0..2 {
+                let f = (t + i as f32 / 2.0) % 1.0;
                 let r = s * (0.40 + 0.50 * f);
                 let a = ((1.0 - f).powf(1.5) * (130.0 + 125.0 * voice)).min(255.0) as u8;
-                stroke(&mut pm, &circle(c, c, r), colour, a, 1.5);
+                stroke(&mut pm, &circle(c, c, r), colour, a, 1.5 * k);
             }
         }
         State::Thinking => {
             // three dots circling, with a fading trail
-            for (k, alpha) in [255u8, 160, 80].iter().enumerate() {
-                let a = 2.0 * PI * t - k as f32 * 0.45;
-                let (r, d) = (s * 0.64, 2.4 * (1.0 - k as f32 * 0.18));
+            for (i, alpha) in [255u8, 160, 80].iter().enumerate() {
+                let a = 2.0 * PI * t - i as f32 * 0.45;
+                let (r, d) = (s * 0.64, 2.4 * k * (1.0 - i as f32 * 0.18));
                 fill(&mut pm, &circle(c + r * a.cos(), c + r * a.sin(), d), colour, *alpha);
             }
         }
         State::Working => {
             // a spinning arc on a faint ring
             let r = s * 0.64;
-            stroke(&mut pm, &circle(c, c, r), colour, 45, 1.5);
-            stroke(&mut pm, &arc(c, c, r, 360.0 * t, 110.0), [255, 176, 120], 255, 3.0);
+            stroke(&mut pm, &circle(c, c, r), colour, 45, 1.5 * k);
+            stroke(&mut pm, &arc(c, c, r, 360.0 * t, 110.0), [255, 176, 120], 255, 3.0 * k);
         }
         _ => {}
     }
@@ -261,7 +271,7 @@ pub fn presence_star(state: State, t: f32, voice: f32) -> Pixmap {
     let angle = if state == State::Thinking { (PI / 2.0) * t } else { 0.0 };
     let mut glow = Pixmap::new(w, w).unwrap();
     fill(&mut glow, &sparkle(c, c, s * glow_size, 2.4, angle), colour, glow_alpha as u8);
-    blur(&mut glow, 5);
+    blur(&mut glow, radius(5.0, k));
     layer(&mut pm, &glow, 0, 0);
     let core = match state {
         State::Thinking => [226, 232, 255],
@@ -274,36 +284,43 @@ pub fn presence_star(state: State, t: f32, voice: f32) -> Pixmap {
 }
 
 /// One small icon per state. Keep the text readable without relying on colour.
-pub fn label_pill(fonts: &mut Fonts, text: &str, colour: Rgb) -> Pixmap {
-    let (h, dot, padx, px) = (24.0, 12.0, 10.0, 14.0);
-    let w = (fonts.width(true, px, text) + 2.0 * padx + dot + 7.0).min(PRESENCE_W as f32 - 2.0).ceil();
+pub fn label_pill(fonts: &mut Fonts, text: &str, colour: Rgb) -> Pixmap { label_pill_at(fonts, text, colour, 1.0) }
+
+/// The label at `k` times its size (k = 1 on screen; larger only for pictures).
+pub fn label_pill_at(fonts: &mut Fonts, text: &str, colour: Rgb, k: f32) -> Pixmap {
+    let (h, dot, padx, px) = (24.0 * k, 12.0 * k, 10.0 * k, 14.0 * k);
+    let w = (fonts.width(true, px, text) + 2.0 * padx + dot + 7.0 * k).min((PRESENCE_W as f32 - 2.0) * k).ceil();
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
-    let shape = rounded(0.5, 0.5, w - 1.0, h - 1.0, h / 2.0);
+    let shape = rounded(0.5 * k, 0.5 * k, w - 1.0 * k, h - 1.0 * k, h / 2.0);
     fill(&mut pm, &shape, BG, 249);
-    stroke(&mut pm, &shape, colour, 110, 1.0);
+    stroke(&mut pm, &shape, colour, 110, 1.0 * k);
     let (x, y) = (padx + dot / 2.0, h / 2.0);
     if text.starts_with("Listen") || text.starts_with("Hear") {
         for (i, height) in [4.0, 9.0, 13.0, 7.0, 4.0].iter().enumerate() {
-            fill(&mut pm, &rounded(x - 6.0 + i as f32 * 2.6, y - height / 2.0, 1.8, *height, 0.9), colour, 255);
+            let height = height * k;
+            fill(&mut pm, &rounded(x - 6.0 * k + i as f32 * 2.6 * k, y - height / 2.0, 1.8 * k, height, 0.9 * k), colour, 255);
         }
     } else if text.starts_with("Thinking") {
-        for dx in [-4.4, 0.0, 4.4] { fill(&mut pm, &circle(x + dx, y, 1.5), colour, 255); }
+        for dx in [-4.4, 0.0, 4.4] { fill(&mut pm, &circle(x + dx * k, y, 1.5 * k), colour, 255); }
     } else if text.starts_with("Working") {
-        stroke(&mut pm, &circle(x, y, 4.7), colour, 95, 1.8);
-        stroke(&mut pm, &arc(x, y, 4.7, -90.0, 225.0), colour, 255, 1.8);
+        stroke(&mut pm, &circle(x, y, 4.7 * k), colour, 95, 1.8 * k);
+        stroke(&mut pm, &arc(x, y, 4.7 * k, -90.0, 225.0), colour, 255, 1.8 * k);
     } else {
-        fill(&mut pm, &sparkle(x, y, 6.4, 2.5, 0.0), colour, 255);
+        fill(&mut pm, &sparkle(x, y, 6.4 * k, 2.5, 0.0), colour, 255);
     }
     let top = (h - fonts.line_height(true, px)) / 2.0;
-    fonts.draw(&mut pm, true, px, padx + dot + 6.0, top, text, [TEXT[0], TEXT[1], TEXT[2], 255]);
+    fonts.draw(&mut pm, true, px, padx + dot + 6.0 * k, top, text, [TEXT[0], TEXT[1], TEXT[2], 255]);
     pm
 }
 
 /// One frame of the floating star with its label under it (150 x 96).
-pub fn presence(star: &Pixmap, pill: &Pixmap) -> Pixmap {
-    let mut pm = Pixmap::new(PRESENCE_W, PRESENCE_H).unwrap();
-    layer(&mut pm, star, STAR_X, 0);
-    layer(&mut pm, pill, (PRESENCE_W as i32 - pill.width() as i32) / 2, STAR_BOX + 4);
+pub fn presence(star: &Pixmap, pill: &Pixmap) -> Pixmap { presence_at(star, pill, 1) }
+
+/// The same at `k` times the size, for a star and label drawn at that size.
+pub fn presence_at(star: &Pixmap, pill: &Pixmap, k: u32) -> Pixmap {
+    let mut pm = Pixmap::new(PRESENCE_W * k, PRESENCE_H * k).unwrap();
+    layer(&mut pm, star, STAR_X * k as i32, 0);
+    layer(&mut pm, pill, ((PRESENCE_W * k) as i32 - pill.width() as i32) / 2, (STAR_BOX + 4) * k as i32);
     pm
 }
 

@@ -27,9 +27,9 @@ for example *"search for MrBeast on YouTube, open his channel and play his lates
 button and clicks it. Starfall types, and checks the screen before the next step.
 
 <p align="center">
-  <a href="docs/assets/live-run.mp4"><img src="docs/assets/live-run.gif" alt="Real screen recording: Starfall searches YouTube for MrBeast, opens his channel and plays his latest video, with its star and notes visible" width="100%"></a>
+  <img src="docs/assets/starfall-film.gif" alt="A one-minute animated film: Starfall searches Amazon in its own search box, compares a price on Amazon and Flipkart and answers in a card, writes a list in Notepad, sums up an article, and asks before sending an email" width="100%">
   <br>
-  <sub><b>A real screen recording</b> at 4× speed: "search for MrBeast on YouTube, open his channel and play his latest video". The star and its notes are Starfall itself. <a href="docs/assets/live-run.mp4">Watch it in real time</a> (MP4, 2 min).</sub>
+  <sub><b>Five things Starfall does, in one minute.</b> An animated film made in code (Tailwind CSS and Three.js), with example data. The star, its states, the trail, chips, step list and cards follow Starfall's own artwork.</sub>
 </p>
 
 ## ✦ What it does
@@ -197,9 +197,9 @@ PowerShell.
 5. Optional but recommended: run **`hearing\Record.cmd`** once and read 41 short lines (about 10 minutes). This makes
    your voiceprint, so Starfall ignores the TV and other people. It also lets you measure how well Starfall hears you.
 
-<p align="center"><img src="docs/assets/ui-moments.png" alt="Four moments: the one-time permission card, the listening note, step 2 of 5 with the pointer on YouTube's search box, and an approval card" width="100%"></p>
+<p align="center"><img src="docs/assets/ui-moments.png" alt="Five things Starfall's face draws during a task: the step checklist with the current step lit, brackets and a 'Click · Search box' chip on its target, the typing chip showing the words as they go in, an answer card with a price table, and an approval card with Cancel and Allow" width="100%"></p>
 
-<p align="center"><img src="docs/assets/star-states.gif" alt="The button's states (ready, session on, working) and the floating star's states (listening, thinking, acting, paused)" width="100%"></p>
+<p align="center"><img src="docs/assets/star-states.gif" alt="The floating star's six states with their labels (Getting ready, Listening, Hearing you, Thinking, Working, Paused) and the button's three states (ready, session on, working)" width="100%"></p>
 
 ### Things to say
 
@@ -224,33 +224,26 @@ the microphone is listening locally for shortcuts. Say “Starfall, stop listeni
 
 ## 🎬 See it work
 
-These are frames from the [real recording](docs/assets/live-run.mp4) above. Nothing was drawn in afterwards; only tab
-titles, profile pictures and the subscriptions list are blurred. The fast model planned 4 steps and Starfall did them on
-its own: open YouTube, type in YouTube's own search box, open the channel, open the newest video. Along the way it
-asked once before pressing Enter, because it couldn't tell which field had focus; the test answered "yes".
+The film at the top shows five requests, each the way Starfall handles it:
 
-<table>
-<tr>
-<td width="50%" align="center"><img src="docs/assets/live/live-1-search.jpg" alt="The star next to YouTube's search box with a Working note; the pointer is in the search box"><br><sub><b>Step 2/4</b> · The star rests beside YouTube's search box ("Working…"); the pointer is in the box.</sub></td>
-<td width="50%" align="center"><img src="docs/assets/live/live-2-channel-click.jpg" alt="The channel page loading after the click, the star beside the search box"><br><sub><b>Step 3/4</b> · It clicked MrBeast's channel in YouTube's results; the page is loading.</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/assets/live/live-3-channel-open.jpg" alt="The note says MrBeast's YouTube channel is open"><br><sub>It checks the new screen, then says so: "MrBeast's YouTube channel is open."</sub></td>
-<td align="center"><img src="docs/assets/live/live-4-video.jpg" alt="Over the playing video the note says the newest video is open on its YouTube watch page"><br><sub><b>Step 4/4</b> · "The newest video is open on its YouTube watch page."</sub></td>
-</tr>
-</table>
+| # | You say | What Starfall does |
+|---|---|---|
+| 1 | "Search Amazon for wireless earbuds" | Types `amazon.in` in the address bar, then uses **Amazon's own search box**, not Google. Before each click it marks the target with brackets and a chip ("Click · Search amazon.in"); the pointer leaves a trail and each click a ripple |
+| 2 | "Compare the price of AirPods Pro on Amazon and Flipkart" | Plans six steps, reads the price on each site, keeps notes from step to step, then answers in a **card with a table** beside the work |
+| 3 | "Open Notepad and write a shopping list" | Works in desktop apps as well as the browser. The typing chip shows the words as they go in |
+| 4 | "Summarize this article" | Scrolls through the page, then answers in a card |
+| 5 | "Send the email to Priya" | Stops before anything risky and shows an approval card. You answer "yes" or "no" out loud |
+
+The film is an illustration with example data: the sites and prices are examples, and the windows are drawn in code.
+To watch Starfall do a request for real on your own PC, run `tests/live_task.py` (see [Tests](#-tests)).
 
 > [!IMPORTANT]
-> **Why you can't see Starfall in a normal screenshot.** Starfall hides its own windows (the star, the note, the cards
-> and the warm "in control" border) from **every** screen capture. It calls `SetWindowDisplayAffinity`
-> with `WDA_EXCLUDEFROMCAPTURE` so that the model never sees or clicks its own overlay
-> ([hud.py](desktop/hud.py)). PrintScreen, the Snipping Tool and screen recorders leave them out too. This recording was
-> made with `STARFALL_CAPTURE_OVERLAY=1`, which turns that off ([docs/tools/record_live.py](docs/tools/record_live.py)).
-> In the smaller pictures elsewhere on this page (first run, the star's states), the overlay is drawn with Starfall's
-> own artwork code.
-
-There is also a [narrated replay](docs/assets/demo.mp4) of an earlier 5-step run (41 s, ending with a Like). It shows
-the plan beside each step, drawn over that run's real screens.
+> **Why you can't see Starfall in a normal screenshot.** Starfall hides its own windows (the star, the note, the cards,
+> the trail and the warm "in control" border) from **every** screen capture. The native face calls
+> `SetWindowDisplayAffinity` with `WDA_EXCLUDEFROMCAPTURE` so that the model never sees or clicks its own overlay
+> ([face/src/win.rs](face/src/win.rs)). PrintScreen, the Snipping Tool and screen recorders leave them out too. To
+> record a demo with the overlay visible, start Starfall with `STARFALL_CAPTURE_OVERLAY=1`. The pictures on this page
+> come from the face's own drawing code (`starfall-face --render`), not from screenshots.
 
 ### Proof that it listens
 
@@ -493,7 +486,7 @@ keep the window in front and leave the mouse alone while it works.
 | `desktop/knowledge/` | The playbook and flows the planner reads before every step |
 | `hearing/` | Voice recorder, benches (accuracy, noise, voiceprint), live session report |
 | `tests/` | Unit tests, the full-flow UI check, and `live_task.py` for a real end-to-end run |
-| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), the README's pictures and video (`docs/assets/`) and the scripts that make them (`docs/tools/`) |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), the README's pictures and film (`docs/assets/`) and the script that makes the pictures (`docs/tools/`) |
 
 **Installed size:** about 0.9 GB (1.4 GB with Codex). The repository itself is a few MB; `.venv` (~120 MB), the engine
 in `runtime/` (86 MB) and the speech models in `hearing/models` (~660 MB) come from `setup.ps1`.

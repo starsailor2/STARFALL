@@ -36,3 +36,6 @@ face/target/
 
 # Release packages (tools/package.ps1)
 dist/
+
+# The README film's source and renders stay on the author's PC; only docs/assets/starfall-film.gif is published
+docs/film/

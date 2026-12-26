@@ -26,13 +26,20 @@ pub fn run(folder: &Path) -> std::io::Result<()> {
             save(&plan, "steps.png");
         }
         let pill = art::label_pill(&mut fonts, &label, state.colour());
+        let pill2 = art::label_pill_at(&mut fonts, &label, state.colour(), 2.0);
         for (i, t) in [0.0, 0.25, 0.5, 0.75].iter().enumerate() {
             let frame = art::presence(&art::presence_star(state, *t, voice), &pill);
             save(&frame, &format!("presence-{}-{:.0}-{i}.png", state.name(), voice * 10.0));
+            // the same at twice the size, for sharp pictures (docs/tools/make_assets.py)
+            let frame = art::presence_at(&art::presence_star_at(state, *t, voice, 2.0), &pill2, 2);
+            save(&frame, &format!("presence-{}-{:.0}-{i}@2x.png", state.name(), voice * 10.0));
         }
+        // the star alone at eight times its size, for the README's banner
+        save(&art::presence_star_at(state, 0.25, voice, 8.0), &format!("star-{}-{:.0}@8x.png", state.name(), voice * 10.0));
     }
     for (b, name) in [(Button::Idle, "idle"), (Button::Listening, "listening"), (Button::Working, "working")] {
         save(&art::button(b, false), &format!("button-{name}.png"));
+        save(&art::button_at(b, false, 2.0), &format!("button-{name}@2x.png"));
     }
     save(&art::button(Button::Idle, true), "button-hover.png");
     save(&art::button(Button::Standby, false), "button-standby.png");

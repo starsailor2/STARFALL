@@ -1,16 +1,18 @@
-"""Make the README's pictures and demo video from Starfall's own artwork code and a real run.
+"""Make the README's pictures from Starfall's own artwork code.
 
-    .venv\\Scripts\\python.exe docs\\tools\\make_assets.py [--no-video]
+    .venv\\Scripts\\python.exe docs\\tools\\make_assets.py [--face path\\to\\starfall-face.exe]
 
-Inputs: docs/assets/screens/base/*.png (real final screens of tests/live_task.py runs, private parts blurred by
-redact_screens.py) and the timings, steps and click points of the 5-step run in its session log (copied below).
-Starfall's star, note, cards and "in control" border are excluded from screen capture on purpose
-(hud.exclude_from_capture), so a screenshot never shows them; here they are drawn back with the same code
-(layered.presence, hud.chip_image, hud's colours and sizes) where hud.py would place them. The mouse pointer
-(the real one, which Starfall moves) is not in screenshots either and is drawn at the click points from the log.
-Needs ffmpeg on PATH for the narrated replay video (demo.mp4).
+The star, its labels, the button, the step checklist, the pointer's target brackets and chips, the answer card and
+the approval card are drawn by the native face itself: `starfall-face.exe --render <folder>` (face/src/render.rs)
+writes every piece of its artwork to PNG files, and this script only lays those files out on a dark backdrop.
+Starfall's windows are excluded from screen capture (SetWindowDisplayAffinity in face/src/win.rs), so no
+screenshot could show them.
+
+The face used is the newer of face/target/release/starfall-face.exe and desktop/starfall-face.exe, unless --face
+names one. It has to be built from a render.rs that writes the @2x and @8x files (cargo build --release in face\\).
+
+live-session.png and hearing-bench.png are drawn here from a real session log and the hearing bench's results.
 """
-import math
 from pathlib import Path
 import random
 import shutil
@@ -22,151 +24,38 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'desktop'))
 from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 
-import layered  # noqa: E402
-from hud import ACCENT, BG, BORDER, DIM, MUTED, PANEL, TEXT, chip_image  # noqa: E402
+import hud  # noqa: E402  (the colours of live-session.png and hearing-bench.png)
 
 ASSETS = ROOT / 'docs/assets'
-BASE = ASSETS / 'screens/base'
-SW, SH = 1920, 1080          # the screen the run used (125 % scaling: 10 pt = 17 px)
-STAR = 58                    # the floating star's window size (hud.Hud.size)
-HOME = (SW - STAR - 40, int(SH * .16))
 FONTS = 'C:/Windows/Fonts/'
-DEEP_RGB = layered.DEEP
-GOAL = "open MrBeast's channel on YouTube, go to his latest video and like it"
-PLAN = ['Open YouTube', "Click YouTube's search box, type MrBeast, and press Enter",
-        "Click MrBeast's channel in the YouTube search results", "Open the Videos tab and select MrBeast's latest video",
-        'Click Like on the video']           # state/live-task-pgsnee3b/session-log.jsonl
-SEARCH_BOX, CHANNEL, LIKE = (760, 136), (1282, 274), (1057, 1018)   # click points from that log (screen pixels)
+# the face's palette (face/src/art.rs)
+ACCENT, DEEP, BG, PANEL = (244, 180, 126), (233, 141, 84), (23, 23, 27), (38, 38, 44)
+BORDER, TEXT, MUTED, DIM = (52, 52, 60), (238, 236, 232), (194, 193, 203), (171, 169, 181)
+PHASE_S = 0.84               # one breath / one turn of the floating star (face/src/app.rs)
 
 
 def font(name, size):return ImageFont.truetype(FONTS + name, size)
 def rgb(hex_colour):return tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
-def ease(k):k = max(0.0, min(1.0, k)); return k * k * (3 - 2 * k)
 
 
-UI, SEMI, BOLD, MONO = (lambda s: font('segoeui.ttf', s)), (lambda s: font('seguisb.ttf', s)), \
-    (lambda s: font('segoeuib.ttf', s)), (lambda s: font('consola.ttf', s))
+UI, SEMI, MONO = (lambda s: font('segoeui.ttf', s)), (lambda s: font('seguisb.ttf', s)), (lambda s: font('consola.ttf', s))
 
 
-def wrap(text, f, width):
-    lines = []
-    for para in text.split('\n'):
-        line = ''
-        for word in para.split(' '):
-            trial = (line + ' ' + word).strip()
-            if f.getlength(trial) <= width or not line:line = trial
-            else:lines.append(line); line = word
-        lines.append(line)
-    return lines
+# ---- the face's own artwork ----------------------------------------------------------------------------
+def face_exe():
+    if '--face' in sys.argv:return Path(sys.argv[sys.argv.index('--face') + 1])
+    found = [p for p in (ROOT / 'face/target/release/starfall-face.exe', ROOT / 'desktop/starfall-face.exe') if p.exists()]
+    if not found:sys.exit('starfall-face.exe not found: run cargo build --release in face\\ (from PowerShell)')
+    return max(found, key=lambda p: p.stat().st_mtime)
 
 
-def rounded_panel(size, fill, border, radius=8, alpha=255):
-    w, h = size
-    big = Image.new('RGBA', (w * 4, h * 4), (0, 0, 0, 0))
-    ImageDraw.Draw(big).rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), radius * 4, fill=rgb(fill) + (alpha,),
-                                          outline=rgb(border) + (255,), width=4)
-    return big.resize((w, h), Image.LANCZOS)
-
-
-# ---- Starfall's overlay, drawn the way hud.py draws it -------------------------------------------------
-def note_image(text, fg=TEXT):
-    """hud.Hud.note: Segoe UI 10 pt, wrap 312 px, padding 14 x 9, width 120..340, 96 % opaque, rounded."""
-    f = UI(17)
-    lines = wrap(text, f, 312)
-    lh = 23
-    w = max(120, min(340, int(max(f.getlength(l) for l in lines)) + 30))
-    h = len(lines) * lh + 18
-    image = rounded_panel((w, h), BG, BORDER, alpha=245)
-    draw = ImageDraw.Draw(image)
-    for i, line in enumerate(lines):draw.text((15, 9 + i * lh), line, font=f, fill=rgb(fg))
-    return image
-
-
-def card_image(title, summary, reason, voice=True):
-    """hud.Hud.render_card: the one clickable thing (Allow / Cancel), accent border."""
-    W = 400
-    tf, bf, hf = SEMI(18), UI(17), UI(15)
-    title_lines = wrap(title, tf, W - 40)
-    body = '\n'.join(x for x in (summary, reason) if x)
-    body_lines = wrap(body, bf, W - 40) if body else []
-    top = 16 + 26 * len(title_lines)
-    bottom = top + 23 * len(body_lines) if body_lines else 40
-    y = bottom + 26
-    H = y + 26
-    image = rounded_panel((W, H), BG, ACCENT)
-    draw = ImageDraw.Draw(image)
-    for i, line in enumerate(title_lines):draw.text((20, 14 + i * 26), line, font=tf, fill=rgb(TEXT))
-    for i, line in enumerate(body_lines):draw.text((20, top + i * 23), line, font=bf, fill=rgb(MUTED))
-    allow, cancel = chip_image('Allow', accent=True), chip_image('Cancel')
-    image.alpha_composite(allow.convert('RGBA'), (W - 20 - allow.width, y - allow.height // 2))
-    image.alpha_composite(cancel.convert('RGBA'), (W - 20 - allow.width - 8 - cancel.width, y - cancel.height // 2))
-    if voice:draw.text((20, y), 'or say “yes” or “no”', font=hf, fill=rgb(DIM), anchor='lm')
-    return image
-
-
-def near(x, y):
-    """hud.Hud.move_near: rest beside the work, never on it."""
-    for dx, dy in ((70, -70 - STAR), (-70 - STAR, -70 - STAR), (70, 70), (-70 - STAR, 70)):
-        gx, gy = x + dx, y + dy
-        if 8 <= gx <= SW - STAR - 8 and 8 <= gy <= SH - STAR - 60:return gx, gy
-    return HOME
-
-
-def beside(star_at, w, h):
-    """hud.Hud.beside: a panel goes left of the star if there is room, else right; kept on screen."""
-    x, y = star_at
-    left = x - w - 6
-    return int(left if left >= 8 else x + STAR + 6), int(min(max(8, y + 4), SH - h - 56))
-
-
-_cursor = None
-def cursor_image():
-    global _cursor
-    if _cursor is None:
-        k = 4 * 1.3
-        pts = [(0, 0), (0, 20), (5, 15.5), (8.5, 23), (11.5, 21.8), (8, 14.5), (14.5, 14.5)]
-        big = Image.new('RGBA', (int(20 * k) + 16, int(26 * k) + 16), (0, 0, 0, 0))
-        shadow = Image.new('RGBA', big.size, (0, 0, 0, 0))
-        ImageDraw.Draw(shadow).polygon([(8 + x * k + 6, 8 + y * k + 8) for x, y in pts], fill=(0, 0, 0, 110))
-        big = Image.alpha_composite(big, shadow.filter(ImageFilter.GaussianBlur(8)))
-        ImageDraw.Draw(big).polygon([(8 + x * k, 8 + y * k) for x, y in pts], fill=(255, 255, 255, 255),
-                                    outline=(0, 0, 0, 255), width=6)
-        _cursor = big.resize((big.width // 4, big.height // 4), Image.LANCZOS)
-    return _cursor
-
-
-_companions = {}
-def companion(state, phase):
-    """The floating star with its state label (layered.presence), as hud.Hud.show_star draws it."""
-    state = {'acting': 'working', 'idle': 'ready'}.get(state, state)
-    key = (state, phase % 12)
-    if key not in _companions:_companions[key] = layered.presence(state, phase % 12, 12, 66 if state == 'hearing' else 0)
-    return _companions[key]
-
-
-def control_glow(image):
-    """glow.ControlGlow: the thin warm border that says Starfall has the mouse and keyboard."""
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((0, 0, SW - 1, SH - 1), outline=rgb('#3a2a20'), width=4)
-    draw.rectangle((2, 2, SW - 3, SH - 3), outline=rgb('#a9764f'), width=2)
-
-
-def compose(screen, *, star=None, state='acting', phase=0, note=None, note_fg=TEXT, card=None, pointer=None,
-            glow=True):
-    """One screen with Starfall's overlay on it. star: position, or None for its home spot."""
-    image = screen.convert('RGBA').copy()
-    if glow:control_glow(image)
-    at = star or HOME
-    if pointer:
-        image.alpha_composite(cursor_image(), (int(pointer[0]) - 2, int(pointer[1]) - 2))
-    image.alpha_composite(companion(state, phase), (int(at[0]) - layered.STAR_X, int(at[1])))
-    for panel in ((card_image(*card) if card else None), (note_image(note, note_fg) if note else None)):
-        if panel:image.alpha_composite(panel, beside(at, panel.width, panel.height))
-    return image
-
-
-def screens():
-    return {name: Image.open(BASE / f'{name}.png').convert('RGB') for name in ('search', 'results', 'video')}
+def render(folder):
+    """Every piece of the face's artwork as PNG files in `folder`; returns a loader by file name."""
+    exe = face_exe()
+    subprocess.run([str(exe), '--render', str(folder)], check=True, capture_output=True)
+    if not (folder / 'star-listening-0@8x.png').exists():
+        sys.exit(f'{exe} draws no @2x/@8x artwork: it is older than face/src/render.rs, rebuild it')
+    return lambda name: Image.open(folder / name).convert('RGBA')
 
 
 # ---- still pictures ----------------------------------------------------------------------------------
@@ -191,97 +80,106 @@ def glow_spot(image, cx, cy, radius, colour, alpha):
     return Image.alpha_composite(image, spot.filter(ImageFilter.GaussianBlur(radius * .6)))
 
 
-def pill(draw, x, y, label, f, outline=ACCENT, fill=None, fg=TEXT, pad=18, h=40):
+def pill(draw, x, y, label, f, pad=18, h=40):
     w = int(f.getlength(label)) + 2 * pad
-    draw.rounded_rectangle((x, y, x + w, y + h), h // 2, outline=rgb(outline), width=2,
-                           fill=rgb(fill) if fill else None)
-    draw.text((x + w / 2, y + h / 2), label, font=f, fill=rgb(fg), anchor='mm')
+    draw.rounded_rectangle((x, y, x + w, y + h), h // 2, outline=ACCENT, width=2)
+    draw.text((x + w / 2, y + h / 2), label, font=f, fill=TEXT, anchor='mm')
     return x + w
 
 
-def banner():
+def banner(art):
+    """The floating star (listening, at the top of its breath), drawn by the face at 8x."""
     W, H = 1600, 520
     image = starfield(W, H, clear=(540, 100, 1580, 430))
-    image = glow_spot(image, 300, 260, 230, DEEP_RGB, 70)
-    big = layered.companion('acting', 2, 8, size=210)
-    image.alpha_composite(big, (300 - big.width // 2, 260 - big.height // 2))
+    image = glow_spot(image, 300, 260, 230, DEEP, 70)
+    star = art('star-listening-0@8x.png')
+    image.alpha_composite(star, (300 - star.width // 2, 260 - star.height // 2))
     draw = ImageDraw.Draw(image)
-    draw.text((560, 120), 'Starfall', font=SEMI(124), fill=rgb(TEXT))
-    draw.text((566, 288), 'Talk to your Windows PC. Watch it do the work.', font=UI(38), fill=rgb(MUTED))
+    draw.text((560, 120), 'Starfall', font=SEMI(124), fill=TEXT)
+    draw.text((566, 288), 'Talk to your Windows PC. Watch it do the work.', font=UI(38), fill=MUTED)
     x = 566
     for label in ('Speech stays on your PC', 'Plans in steps', 'Moves the real pointer', 'Asks before risky actions'):
         x = pill(draw, x, 370, label, UI(21)) + 12
     image.convert('RGB').save(ASSETS / 'banner.png', optimize=True)
 
 
-def star_states():
-    """The button (bottom right, always) and the floating star (during a session), animated."""
-    W, H = 1200, 470
+def star_states(art):
+    """The floating star in its six states with their labels, and the button, at 2x; animated through 4 frames."""
+    W, H = 2000, 800
+    states = [('ready', 0, 'a bright breath as it starts'), ('listening', 0, 'a slow warm breath'),
+              ('hearing', 9, 'rings follow your voice'), ('thinking', 0, 'cool blue, dots circle'),
+              ('working', 0, 'an arc turns'), ('idle', 0, 'dim and still')]
+    buttons = [('idle', 'Ready', 'click it or press Ctrl+Space'), ('listening', 'Session on', 'a warm ring'),
+               ('working', 'Working', 'a deeper ring')]
+    notes = [('Click-through', 'clicks reach the app behind the star'),
+             ('Never takes focus', 'your typing stays where it is'),
+             ('Not in screenshots', 'Windows leaves it out of every capture,\nso the model never sees or clicks it')]
+    base = Image.new('RGBA', (W, H), BG + (255,))
+    draw = ImageDraw.Draw(base)
+    draw.text((60, 44), 'THE FLOATING STAR  ·  during a session, beside your work', font=SEMI(30), fill=DIM)
+    cell = (W - 120) // len(states)
+    for i, (_, _, hint) in enumerate(states):
+        draw.text((60 + cell * i + cell // 2, 330), hint, font=UI(27), fill=MUTED, anchor='mm')
+    draw.line((60, 396, W - 60, 396), fill=BORDER, width=2)
+    draw.text((60, 436), 'THE BUTTON  ·  bottom right, always there', font=SEMI(30), fill=DIM)
+    for i, (name, title, hint) in enumerate(buttons):
+        cx = 200 + i * 400
+        b = art(f'button-{name}@2x.png')
+        base.alpha_composite(b, (cx - b.width // 2, 500))
+        draw.text((cx, 672), title, font=SEMI(32), fill=TEXT, anchor='mm')
+        draw.text((cx, 714), hint, font=UI(27), fill=MUTED, anchor='mm')
+    for i, (title, text) in enumerate(notes):
+        y = 470 + i * 96
+        draw.text((1290, y), title, font=SEMI(30), fill=TEXT)
+        draw.multiline_text((1290, y + 38), text, font=UI(26), fill=MUTED, spacing=4)
     frames = []
-    labels_button = [('idle', 'Ready', 'click or Ctrl+Space'), ('listening', 'Session on', 'warm ring'),
-                     ('working', 'Working', 'full ring')]
-    labels_comp = [('listening', 'slow warm breath', 0, None), ('hearing', 'rings follow your voice', 70, None),
-                   ('thinking', 'cool blue, dots circle', 0, None), ('working', 'spinning arc, the step', 0, 'Working · 2/4')]
-    buttons = [layered.star(s, size=96) for s, _, _ in labels_button]
-    for phase in range(12):
-        image = Image.new('RGBA', (W, H), rgb(BG) + (255,))
-        draw = ImageDraw.Draw(image)
-        draw.text((40, 28), 'THE BUTTON', font=SEMI(17), fill=rgb(DIM))
-        draw.text((40, 262), 'THE FLOATING STAR  ·  during a session', font=SEMI(17), fill=rgb(DIM))
-        for i, ((_, name, hint), art) in enumerate(zip(labels_button, buttons)):
-            cx = 140 + i * 230
-            image.alpha_composite(art, (cx - art.width // 2, 64))
-            draw.text((cx, 186), name, font=SEMI(19), fill=rgb(TEXT), anchor='mm')
-            draw.text((cx, 208), hint, font=UI(15), fill=rgb(MUTED), anchor='mm')
-        for i, (state, hint, level, label) in enumerate(labels_comp):
-            cx = 140 + i * 230
-            art = layered.presence(state, phase, 12, level, label)
-            art = art.resize((art.width * 3 // 2, art.height * 3 // 2), Image.LANCZOS)
-            image.alpha_composite(art, (cx - art.width // 2, 292))
-            draw.text((cx, 448), hint, font=UI(15), fill=rgb(MUTED), anchor='mm')
-        draw.line((900, 40, 900, H - 40), fill=rgb(BORDER), width=1)
-        draw.text((940, 64), 'Click-through', font=SEMI(19), fill=rgb(TEXT))
-        draw.text((940, 92), 'every click reaches the app\nbehind it', font=UI(16), fill=rgb(MUTED), spacing=4)
-        draw.text((940, 160), 'Never focused', font=SEMI(19), fill=rgb(TEXT))
-        draw.text((940, 188), 'your typing stays where it is', font=UI(16), fill=rgb(MUTED))
-        draw.text((940, 236), 'Not in screenshots', font=SEMI(19), fill=rgb(TEXT))
-        draw.text((940, 264), 'Windows leaves it out of every\ncapture, so the model never\nsees or clicks it',
-                  font=UI(16), fill=rgb(MUTED), spacing=4)
-        draw.text((940, 372), 'Says its state', font=SEMI(19), fill=rgb(TEXT))
-        draw.text((940, 400), 'in words, under the star', font=UI(16), fill=rgb(MUTED))
+    for f in range(4):
+        image = base.copy()
+        for i, (state, voice, _) in enumerate(states):
+            p = art(f'presence-{state}-{voice}-{f}@2x.png')
+            image.alpha_composite(p, (60 + cell * i + (cell - p.width) // 2, 112))
         frames.append(image.convert('RGB'))
-    frames[0].save(ASSETS / 'star-states.gif', save_all=True, append_images=frames[1:], duration=90, loop=0,
-                   optimize=True)
+    # one palette for all frames, no dithering: flat backdrop, smooth glows, small file
+    sheet = Image.new('RGB', (W, H * len(frames)))
+    for i, frame in enumerate(frames):sheet.paste(frame, (0, H * i))
+    palette = sheet.quantize(256, method=Image.Quantize.MEDIANCUT)
+    frames = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
+    frames[0].save(ASSETS / 'star-states.gif', save_all=True, append_images=frames[1:],
+                   duration=int(PHASE_S * 1000 / len(frames)), loop=0, optimize=True)
 
 
-def moments(base):
-    """Four real moments of a session, with the overlay drawn back in (crops at 1:1)."""
-    blurred = base['video'].filter(ImageFilter.GaussianBlur(3))
-    shots = [
-        ('First click: one permission, asked once',
-         compose(blurred, state='idle', glow=False,
-                 card=('Allow Starfall?', 'Starfall will listen, see your screen and use your mouse and keyboard.',
-                       'Asked only once. It works only while the star is lit. Move your mouse to pause it; click the '
-                       'star or press Esc twice to stop.', False)), (1290, 140, 1910, 500)),
-        ('Listening: what it heard, word for word',
-         compose(blurred, state='listening', phase=3, glow=False,
-                 note='Search for MrBeast on Youtube and open his channel. …'), (1290, 120, 1910, 480)),
-        ('Working: step 2 of 5, pointer on the search box',
-         compose(base['search'], star=near(*SEARCH_BOX), note=f'Step 2/5 · {PLAN[1]}', pointer=SEARCH_BOX), (330, 0, 950, 360)),
-        ('Not sure? It asks: say “yes” or click Allow',
-         compose(base['search'], star=near(*SEARCH_BOX), phase=5,
-                 card=('Allow this action?', 'press return', 'the focused element is unknown')), (330, 0, 950, 360)),
-    ]
-    cw, ch, gap, label_h = 620, 360, 18, 44
-    W, H = 2 * cw + 3 * gap, 2 * (ch + label_h) + 3 * gap
-    sheet = Image.new('RGB', (W, H), rgb(BG))
+def moments(art):
+    """Five things the face draws during a task, at their real size (1920 x 1080 at 125 %)."""
+    page = lambda name: art(name).crop((96, 58, 616, 196))    # the target and its chip on render.rs's sample page
+    left = [('The plan: done, now, next', art('steps.png')),
+            ('The answer, in a card beside the pointer', art('pilot-answer-card.png'))]
+    right = [('Where it is about to click', page('pilot-aim.png')),
+             ('What it types, as it types', page('pilot-typing.png')),
+             ('Not sure? It asks first: say yes, or click Allow', art('card.png'))]
+    gap, label_h, pad = 26, 34, 28
+    # each piece's body (its opaque part), so a card's soft shadow hangs outside the alignment
+    body = lambda image: image.getchannel('A').point(lambda a: 255 if a > 200 else 0).getbbox()
+    size = lambda image: (body(image)[2] - body(image)[0], body(image)[3] - body(image)[1])
+    lw = max(size(image)[0] for _, image in left)
+    rw = max(size(image)[0] for _, image in right)
+    column_h = lambda col: sum(label_h + size(image)[1] for _, image in col) + gap * (len(col) - 1)
+    W = pad + lw + 2 * gap + rw + pad
+    H = pad + max(column_h(left), column_h(right)) + 56
+    sheet = Image.new('RGBA', (W, H), BG + (255,))
     draw = ImageDraw.Draw(sheet)
-    for i, (label, image, box) in enumerate(shots):
-        x, y = gap + (i % 2) * (cw + gap), gap + (i // 2) * (ch + label_h + gap)
-        draw.text((x + 2, y + 10), f'{i + 1}  {label}', font=SEMI(19), fill=rgb(TEXT))
-        sheet.paste(image.crop(box).convert('RGB'), (x, y + label_h))
-        draw.rectangle((x, y + label_h, x + cw - 1, y + label_h + ch - 1), outline=rgb(BORDER))
-    sheet.save(ASSETS / 'ui-moments.png', optimize=True)
+    for x, col in ((pad, left), (pad + lw + 2 * gap, right)):
+        y = pad
+        for label, image in col:
+            draw.text((x, y), label, font=SEMI(17), fill=TEXT)
+            y += label_h
+            l, t, r, b = body(image)
+            sheet.alpha_composite(image, (x - l, y - t))
+            if image.getpixel((0, 0))[3] == 255:   # a piece of page: frame it
+                draw.rectangle((x - 1, y - 1, x + image.width, y + image.height), outline=BORDER)
+            y += b - t + gap
+    draw.text((pad, H - 36), 'Drawn by Starfall\'s face (starfall-face --render). The page, the plan and the prices '
+              'are examples.', font=UI(15), fill=DIM)
+    sheet.convert('RGB').save(ASSETS / 'ui-moments.png', optimize=True)
 
 
 def live_session():
@@ -296,22 +194,22 @@ def live_session():
     for i, c in enumerate(((255, 95, 86), (255, 189, 46), (39, 201, 63))):
         draw.ellipse((18 + i * 24, 15, 32 + i * 24, 29), fill=c)
     draw.text((W / 2, 22), 'hearing\\live_report.py  ·  a real session, as Starfall logged it', font=UI(17),
-              fill=rgb(MUTED), anchor='mm')
+              fill=rgb(hud.MUTED), anchor='mm')
     for i, line in enumerate(lines):
         y = 62 + i * lh
-        if line.startswith('==='):draw.text((24, y), line, font=fb, fill=rgb(ACCENT)); continue
+        if line.startswith('==='):draw.text((24, y), line, font=fb, fill=rgb(hud.ACCENT)); continue
         if line.startswith('---') or line.startswith('sentences') or line.startswith('words'):
-            draw.text((24, y), line, font=fb if line.startswith('---') else f, fill=rgb(TEXT)); continue
+            draw.text((24, y), line, font=fb if line.startswith('---') else f, fill=rgb(hud.TEXT)); continue
         if 'not your voice' in line:draw.text((24, y), line, font=f, fill=(255, 133, 120)); continue
-        if '→' in line:draw.text((24, y), line, font=f, fill=rgb(MUTED)); continue
+        if '→' in line:draw.text((24, y), line, font=f, fill=rgb(hud.MUTED)); continue
         if 'you said' in line:
             head, quote, tail = line.partition('“')
             said, _, rest = tail.partition('”')
             x = 24
-            for part, colour, face in ((head + '“', TEXT, f), (said, ACCENT, fb), ('”' + rest, MUTED, f)):
+            for part, colour, face in ((head + '“', hud.TEXT, f), (said, hud.ACCENT, fb), ('”' + rest, hud.MUTED, f)):
                 draw.text((x, y), part, font=face, fill=rgb(colour)); x += face.getlength(part)
             continue
-        draw.text((24, y), line, font=f, fill=rgb(TEXT))
+        draw.text((24, y), line, font=f, fill=rgb(hud.TEXT))
     image.save(ASSETS / 'live-session.png', optimize=True)
 
 
@@ -321,192 +219,41 @@ def hearing_chart():
             ('Fan, 10 dB', 84.7, '11/19'), ('Hiss, 10 dB', 59.5, '6/19'), ('Other voices, 20 dB', 46.8, '4/19'),
             ('Other voices, 10 dB', 0.5, '0/19')]
     W, H = 1400, 640
-    image = Image.new('RGB', (W, H), rgb(BG))
+    image = Image.new('RGB', (W, H), rgb(hud.BG))
     draw = ImageDraw.Draw(image)
-    draw.text((40, 30), 'How well it hears: the live pipeline on 41 recorded lines', font=SEMI(28), fill=rgb(TEXT))
+    draw.text((40, 30), 'How well it hears: the live pipeline on 41 recorded lines', font=SEMI(28), fill=rgb(hud.TEXT))
     draw.text((40, 72), 'Share of words heard right, clean and with noise mixed in. Parakeet on a 2-core laptop CPU, '
-                        'hearing/noise_bench.py.', font=UI(18), fill=rgb(MUTED))
+                        'hearing/noise_bench.py.', font=UI(18), fill=rgb(hud.MUTED))
     tiles = [('19/19', 'short commands exact'), ('21/21', 'names (LinkedIn, MrBeast…)'), ('0.78 s', 'median, words ready'),
              ('0', 'phantom sentences from noise')]
     for i, (big, small) in enumerate(tiles):
         x = 40 + i * 335
-        draw.rounded_rectangle((x, 116, x + 315, 206), 12, fill=rgb(PANEL))
-        draw.text((x + 22, 126), big, font=SEMI(38), fill=rgb(TEXT))
-        draw.text((x + 22, 176), small, font=UI(17), fill=rgb(MUTED))
+        draw.rounded_rectangle((x, 116, x + 315, 206), 12, fill=rgb(hud.PANEL))
+        draw.text((x + 22, 126), big, font=SEMI(38), fill=rgb(hud.TEXT))
+        draw.text((x + 22, 176), small, font=UI(17), fill=rgb(hud.MUTED))
     left, right, top, bar_h, step = 300, W - 290, 250, 22, 48
     for v in (0, 25, 50, 75, 100):
         x = left + (right - left) * v / 100
-        draw.line((x, top - 10, x, top + step * len(rows) - 14), fill=rgb(BORDER), width=1)
-        draw.text((x, top + step * len(rows) - 4), f'{v}%', font=UI(15), fill=rgb(DIM), anchor='mt')
+        draw.line((x, top - 10, x, top + step * len(rows) - 14), fill=rgb(hud.BORDER), width=1)
+        draw.text((x, top + step * len(rows) - 4), f'{v}%', font=UI(15), fill=rgb(hud.DIM), anchor='mt')
     for i, (label, value, commands) in enumerate(rows):
         y = top + i * step
-        draw.text((left - 18, y + bar_h / 2), label, font=UI(18), fill=rgb(TEXT), anchor='rm')
+        draw.text((left - 18, y + bar_h / 2), label, font=UI(18), fill=rgb(hud.TEXT), anchor='rm')
         end = left + (right - left) * value / 100
-        if end - left >= 8:draw.rounded_rectangle((left, y, end, y + bar_h), 4, fill=rgb(ACCENT))
-        else:draw.rectangle((left, y, left + 2, y + bar_h), fill=rgb(ACCENT))
-        draw.text((end + 10, y + bar_h / 2), f'{value:.1f}%', font=SEMI(17), fill=rgb(TEXT), anchor='lm')
-        draw.text((W - 40, y + bar_h / 2), f'{commands} commands', font=UI(15), fill=rgb(MUTED), anchor='rm')
+        if end - left >= 8:draw.rounded_rectangle((left, y, end, y + bar_h), 4, fill=rgb(hud.ACCENT))
+        else:draw.rectangle((left, y, left + 2, y + bar_h), fill=rgb(hud.ACCENT))
+        draw.text((end + 10, y + bar_h / 2), f'{value:.1f}%', font=SEMI(17), fill=rgb(hud.TEXT), anchor='lm')
+        draw.text((W - 40, y + bar_h / 2), f'{commands} commands', font=UI(15), fill=rgb(hud.MUTED), anchor='rm')
     image.save(ASSETS / 'hearing-bench.png', optimize=True)
 
 
-# ---- the demo video ------------------------------------------------------------------------------------
-class Demo:
-    """A real run (state/live-task-pgsnee3b), replayed from its final screens and step log at its own pace."""
-    W, H, FPS = 1280, 720, 15
-
-    def __init__(self, base):
-        self.base = base
-        self.blurred = base['search'].filter(ImageFilter.GaussianBlur(14))
-        self.scenes = []  # (seconds, function(t) -> (full screen image, camera (cx, cy, width), caption))
-        self.plan_step = None
-
-    def cam(self, a, b, t, over=.9):
-        k = ease(t / over)
-        return tuple(x + (y - x) * k for x, y in zip(a, b))
-
-    def frame(self, n):
-        t = n / self.FPS
-        for seconds, scene in self.scenes:
-            if t < seconds:return scene(t)
-            t -= seconds
-        return self.scenes[-1][1](self.scenes[-1][0])
-
-    def render(self, folder):
-        total = sum(s for s, _ in self.scenes)
-        for n in range(int(total * self.FPS)):
-            image, camera, caption, plan_index, *top = self.frame(n)
-            if camera:
-                cx, cy, w = camera
-                h = w * 9 / 16
-                x0 = min(max(0, cx - w / 2), SW - w); y0 = min(max(0, cy - h / 2), SH - h)
-                image = image.crop((int(x0), int(y0), int(x0 + w), int(y0 + h)))
-            image = image.convert('RGB').resize((self.W, self.H), Image.LANCZOS).convert('RGBA')
-            self.annotate(image, caption, plan_index, bool(top))
-            image.convert('RGB').save(folder / f'{n:05d}.png')
-        return total
-
-    def annotate(self, image, caption, plan_index, top=False):
-        """Narration and the plan, styled apart from Starfall's own overlay."""
-        draw = ImageDraw.Draw(image)
-        tag = 'Real run, replayed from its step log over real screens'
-        f = UI(14)
-        w = int(f.getlength(tag)) + 24
-        draw.rounded_rectangle((self.W - 16 - w, 14, self.W - 16, 40), 13, fill=(0, 0, 0, 170))
-        draw.text((self.W - 16 - w / 2, 27), tag, font=f, fill=(220, 214, 205), anchor='mm')
-        if plan_index is not None:
-            pf, x0, y0 = UI(15), 16, self.H - 76 - 30 * len(PLAN) - 34
-            layer = Image.new('RGBA', image.size, (0, 0, 0, 0))
-            d = ImageDraw.Draw(layer)
-            d.rounded_rectangle((x0, y0, x0 + 500, y0 + 34 + 30 * len(PLAN) + 10), 12, fill=(12, 12, 16, 225))
-            d.text((x0 + 16, y0 + 10), 'PLAN  ·  from the fast model in 1.7 s', font=SEMI(13), fill=rgb(DIM))
-            for i, step in enumerate(PLAN):
-                y = y0 + 36 + i * 30
-                done, now = i < plan_index, i == plan_index
-                colour = rgb(ACCENT) if now else rgb(TEXT) if not done else rgb(DIM)
-                mark = '●' if now else '✓' if done else '○'
-                d.text((x0 + 16, y), mark, font=font('seguisym.ttf', 15), fill=colour)
-                d.text((x0 + 40, y), f'{i + 1}. {step}'[:62], font=pf, fill=colour)
-            image.alpha_composite(layer)
-        if caption:
-            cf = SEMI(22)
-            w = int(cf.getlength(caption)) + 44
-            layer = Image.new('RGBA', image.size, (0, 0, 0, 0))
-            y = 52 if top else self.H - 62
-            ImageDraw.Draw(layer).rounded_rectangle(((self.W - w) / 2, y, (self.W + w) / 2, y + 44), 22,
-                                                     fill=(0, 0, 0, 190))
-            ImageDraw.Draw(layer).text((self.W / 2, y + 22), caption, font=cf, fill=(250, 246, 240), anchor='mm')
-            image.alpha_composite(layer)
-
-    def card(self, title, lines, t):
-        image = starfield(SW, SH, seed=3)
-        image = glow_spot(image, SW / 2, 400, 260, DEEP_RGB, int(60 + 20 * math.sin(t * 3)))
-        art = layered.companion('listening', int(t * 12), 8, size=220)
-        image.alpha_composite(art, (int(SW / 2 - art.width / 2), int(400 - art.height / 2)))
-        draw = ImageDraw.Draw(image)
-        draw.text((SW / 2, 640), title, font=SEMI(110), fill=rgb(TEXT), anchor='mm')
-        for i, line in enumerate(lines):
-            draw.text((SW / 2, 750 + i * 60), line, font=UI(44), fill=rgb(MUTED), anchor='mm')
-        return image
-
-    def build(self):
-        b = self.base
-        full = (SW / 2, SH / 2, SW)
-        home_cam = (1500, 300, 1280)
-        heard = GOAL + ' …'
-
-        def title(t):return self.card('Starfall', ['Click the star. Say what you want. Watch it happen.'], t), None, '', None
-        def listening(t):
-            note = 'Listening on Microphone (GHW-123P)' if t < 1.6 else heard
-            cap = 'You talk. Speech becomes words on your PC, in about a second.'
-            return compose(self.blurred, state='listening', phase=int(t * 14), note=note, glow=False), home_cam, cap, None
-        def thinking(t):
-            note = heard if t < 1.7 else f'Step 1/5 · {PLAN[0]}'
-            state = 'thinking' if t < 1.7 else 'acting'
-            plan = None if t < 1.7 else 0
-            return (compose(self.blurred, state=state, phase=int(t * 14), note=note, glow=t >= 1.7), home_cam,
-                    'The fast model decides: it\'s for Starfall, act, here are 5 steps.', plan)
-        def step1(t):
-            screen = Image.blend(self.blurred, b['search'], ease(t / .6))
-            note = f'Step 1/5 · {PLAN[0]}' if t < 1.0 else 'Switched to the open YouTube tab'
-            return (compose(screen, state='acting', phase=int(t * 14), note=note), self.cam(home_cam, full, t),
-                    '"Open YouTube" is a known command: no model call, 0.4 s.', 0)
-
-        def pointer_step(screen, start, point, number, done_text, cap, cam_to, from_cam, top=False):
-            def scene(t):
-                k = ease((t - .5) / 1.0)
-                p = (start[0] + (point[0] - start[0]) * k, start[1] + (point[1] - start[1]) * k)
-                note = f'Step {number}/5 · {PLAN[number - 1]}' if t < 3.4 else done_text
-                return (compose(screen, star=near(*point), phase=int(t * 14), note=note, pointer=p),
-                        self.cam(from_cam, cam_to, t), cap, number - 1 if t < 3.4 else number, *(['top'] if top else []))
-            return scene
-
-        search_cam, channel_cam, like_cam = (980, 330, 1280), (1150, 360, 1280), (820, 760, 1280)
-        step2 = pointer_step(b['search'], (1500, 600), SEARCH_BOX, 2, 'YouTube search results for MrBeast are on screen.',
-                             'Each step: look at the screen, act, check. The pointer goes where you would click.',
-                             search_cam, full)
-        step3 = pointer_step(b['results'], SEARCH_BOX, CHANNEL, 3, "MrBeast's YouTube channel is open.",
-                             'It clicks the channel in YouTube\'s own results, not Google\'s.', channel_cam, search_cam)
-
-        def step3_in(t):  # results arrive
-            screen = Image.blend(b['search'], b['results'], ease(t / .5))
-            return (compose(screen, star=near(*SEARCH_BOX), phase=int(t * 14),
-                            note='YouTube search results for MrBeast are on screen.', pointer=SEARCH_BOX),
-                    search_cam, 'Each step: look at the screen, act, check. The pointer goes where you would click.', 2)
-        def step4(t):
-            screen = Image.blend(b['results'], b['video'], ease((t - 1.2) / .8))
-            note = f'Step 4/5 · {PLAN[3]}' if t < 2.6 else 'MrBeast\'s latest video, “I Recreated Video Games In Real Life,” is open and playing.'
-            return (compose(screen, star=near(*CHANNEL), phase=int(t * 14), note=note, pointer=CHANNEL),
-                    self.cam(channel_cam, full, t), 'Channel → Videos → the latest one (scrolls, looks, clicks).', 3 if t < 2.6 else 4)
-        step5 = pointer_step(b['video'], CHANNEL, LIKE, 5, 'Liked MrBeast\'s video, “I Recreated Video Games In Real Life.”',
-                             'Last step: the Like button. Done.', like_cam, full, top=True)
-        def finished(t):
-            return (compose(b['video'], star=near(*LIKE), state='listening', phase=int(t * 14), glow=False,
-                            note='Liked MrBeast\'s video, “I Recreated Video Games In Real Life.”'),
-                    like_cam, '5 steps, 41 s. Nothing is kept. Click the star to stop.', None, 'top')
-        def end(t):return self.card('Starfall', ['github.com/starsailor2/STARFALL', 'Windows 10/11 · MIT'], t), None, '', None
-        self.scenes = [(3.0, title), (4.0, listening), (3.2, thinking), (2.2, step1), (4.2, step2), (0.8, step3_in),
-                       (4.4, step3), (4.0, step4), (4.4, step5), (3.2, finished), (3.0, end)]
-        return self
-
-
-def video(base):
-    ffmpeg = shutil.which('ffmpeg')
-    if not ffmpeg:print('ffmpeg not found: skipping the video'); return
-    with tempfile.TemporaryDirectory() as folder:
-        folder = Path(folder)
-        demo = Demo(base).build()
-        demo.render(folder)
-        mp4 = ASSETS / 'demo.mp4'
-        subprocess.run([ffmpeg, '-y', '-loglevel', 'error', '-framerate', str(demo.FPS), '-i', str(folder / '%05d.png'),
-                        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-preset', 'slow',
-                        '-movflags', '+faststart', str(mp4)], check=True)
-        subprocess.run([ffmpeg, '-y', '-loglevel', 'error', '-ss', '14', '-i', str(mp4), '-frames:v', '1',
-                        str(ASSETS / 'demo-poster.jpg')], check=True)
-
-
 if __name__ == '__main__':
-    (ASSETS / 'screens').mkdir(parents=True, exist_ok=True)
-    base = screens()
-    banner(); star_states(); moments(base); live_session(); hearing_chart()
+    folder = Path(tempfile.mkdtemp(prefix='starfall-face-'))
+    try:
+        art = render(folder)
+        banner(art); star_states(art); moments(art)
+        shutil.copyfile(folder / 'steps.png', ASSETS / 'step-checklist.png')   # STARFALL-GUIDE.md
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    live_session(); hearing_chart()
     print('pictures done')
-    if '--no-video' not in sys.argv:video(base); print('video done')
