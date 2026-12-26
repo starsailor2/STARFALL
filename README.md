@@ -6,12 +6,14 @@
   <a href="#-quick-start"><img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-17171b?style=flat-square&logo=windows&logoColor=f4b47e"></a>
   <a href="#requirements"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-17171b?style=flat-square&logo=python&logoColor=f4b47e"></a>
   <a href="#-how-well-it-hears"><img alt="Speech on device" src="https://img.shields.io/badge/speech-on%20device-17171b?style=flat-square&logo=audiomack&logoColor=f4b47e"></a>
+  <a href="https://github.com/starsailor2/STARFALL/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/starsailor2/STARFALL?style=flat-square&color=17171b&label=release&labelColor=17171b&logo=github&logoColor=f4b47e"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-17171b?style=flat-square"></a>
   <img alt="Status: early" src="https://img.shields.io/badge/status-early%2C%20personal-e98d54?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="#-quick-start"><b>Install</b></a> ·
+  <a href="https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-Setup.exe"><b>Download for Windows</b></a> ·
+  <a href="#-quick-start">Install</a> ·
   <a href="#-see-it-work">See it work</a> ·
   <a href="#-how-it-works">How it works</a> ·
   <a href="STARFALL-GUIDE.md">Daily guide</a> ·
@@ -78,13 +80,23 @@ connections open for 60 s and opens the connection while you are still talking.
 
 ## ⚡ Quick start
 
-Starfall runs on 64-bit Windows 10 or 11 and needs no administrator rights. Pick one of these ways to install it:
+Starfall runs on 64-bit Windows 10 or 11 and needs no administrator rights. Pick one of these ways to install it.
+
+**Latest release: [Starfall 0.1.0](https://github.com/starsailor2/STARFALL/releases/tag/v0.1.0)**
+
+| File | Size | What it is |
+|---|---|---|
+| [**Starfall-0.1.0-Setup.exe**](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-Setup.exe) | 2.8 MB | The installer: run it and follow the steps |
+| [**Starfall-0.1.0-win-x64.zip**](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-win-x64.zip) | 1 MB | The same app as a zip: unzip it and double-click `Starfall.cmd` |
+| [SHA256SUMS.txt](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/SHA256SUMS.txt) | | Checksums of both files |
+
+Older versions and their notes are on the [releases page](https://github.com/starsailor2/STARFALL/releases).
 
 | | How | Best for |
 |---|---|---|
-| **Installer** | Download `Starfall-<version>-Setup.exe` from the [latest release](https://github.com/starsailor2/STARFALL/releases/latest) and run it | Most people |
+| **Installer** | Download [Starfall-0.1.0-Setup.exe](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-Setup.exe) and run it | Most people |
 | **One command** | `irm https://raw.githubusercontent.com/starsailor2/STARFALL/main/install.ps1 \| iex` in PowerShell | People who like a terminal |
-| **Zip** | Download `Starfall-<version>-win-x64.zip` from the [latest release](https://github.com/starsailor2/STARFALL/releases/latest), unzip it and double-click `Starfall.cmd` | A portable copy in a folder you choose |
+| **Zip** | Download [Starfall-0.1.0-win-x64.zip](https://github.com/starsailor2/STARFALL/releases/download/v0.1.0/Starfall-0.1.0-win-x64.zip), unzip it and double-click `Starfall.cmd` | A portable copy in a folder you choose |
 | **Source** | `git clone`, then `setup.ps1` (see below) | Changing Starfall itself |
 
 All three release options install the same package. On first setup they download about 1 GB: Python, the Freefall
@@ -506,7 +518,9 @@ A pushed version tag builds and publishes the release on GitHub Actions
 
 1. Set the new version in `VERSION` (for example `0.2.0`) and add a `## 0.2.0` section to `CHANGELOG.md`. That
    section becomes the release notes.
-2. Commit the change, then run `git tag v0.2.0` and `git push origin main v0.2.0`.
+2. In this README, change the download links (in the header and under **Quick start**) from `0.1.0` to `0.2.0`.
+   They name the version, because each file name contains it.
+3. Commit the change, then run `git tag v0.2.0` and `git push origin main v0.2.0`.
 
 The workflow then:
 
